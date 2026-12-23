@@ -1,0 +1,9 @@
+#!/bin/bash
+# A tiny 1Password CLI with one item.
+[ "$OP_SERVICE_ACCOUNT_TOKEN" = test-token ] || { echo "bad token" >&2; exit 1; }
+case "$1 $2" in
+"item list") echo '[{"id":"abc","title":"Site","category":"LOGIN","urls":[{"href":"http://fakes:8080/site"}]}]' ;;
+"item get") echo '{"title":"Site","fields":[{"id":"password","label":"password","type":"CONCEALED","value":"hunter2-s3cret","reference":"op://Assistant/Site/password"}]}' ;;
+"read --no-newline") [ "$3" = op://Assistant/Site/password ] && printf hunter2-s3cret || { echo "not found: $3" >&2; exit 1; } ;;
+*) echo "unexpected: $*" >&2; exit 1 ;;
+esac

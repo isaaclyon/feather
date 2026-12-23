@@ -1,0 +1,90 @@
+name: feather
+
+services:
+  # The assistant: Pi Durable, Telegram, Claude login and 1Password. No agent command ever runs in here.
+  bot:
+    image: feather-bot
+    build: ./bot
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOME: /data
+      PI_PROVIDER: ${PI_PROVIDER:-anthropic}
+      PI_MODEL: ${PI_MODEL:-claude-opus-5-6}
+      PI_THINKING: ${PI_THINKING:-medium}
+      PI_PLUGINS: ${PI_PLUGINS:-approval,reminders,helpers,skills,history,browser}
+      PI_WORKDIR: /workspace
+      PI_DATA_DIR: /data
+      PI_AUTH_FILE: /data/auth.json
+      SANDBOX_HOST: sandbox
+      BROWSER_HOST: browser
+      SSH_PUBLIC_KEY_DIR: /keys
+    networks: [code, web]
+    depends_on:
+      sandbox: { condition: service_healthy }
+      browser: { condition: service_healthy }
+    volumes:
+      - bot-data:/data
+      - keys:/keys
+      - ./workspace:/workspace
+    stop_grace_period: 30s
+
+  # Where the agent's commands run.
+  sandbox:
+    image: feather-sandbox
+    build: ./sandbox
+    init: true
+    restart: unless-stopped
+    networks: [code]
+    volumes:
+      - sandbox-home:/home/agent
+      - sandbox-hostkeys:/hostkeys
+      - keys:/keys:ro
+      - ./workspace:/workspace
+    healthcheck: &ssh-up
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/2222"]
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  # A real Chrome on a virtual desktop. Its profile (cookies, logins) is out of the sandbox's reach.
+  browser:
+    image: feather-browser
+    build: ./browser
+    init: true
+    restart: unless-stopped
+    environment:
+      BROWSER_VNC_PASSWORD: ${BROWSER_VNC_PASSWORD:?run scripts/setup.sh first}
+      BROWSER_SIZE: ${BROWSER_SIZE:-1280x900}
+      CHROME_FLAGS: ${CHROME_FLAGS:-}
+      TZ: ${TZ:-UTC}
+    networks: [web]
+    ports:
+      - "127.0.0.1:${BROWSER_PORT:-6080}:6080"
+    # Lets Chrome build its own sandbox, which Docker's default filter forbids.
+    security_opt: ["seccomp=unconfined"]
+    shm_size: 1gb
+    volumes:
+      - browser-profile:/profile
+      - browser-hostkeys:/hostkeys
+      - keys:/keys:ro
+      - ./workspace:/workspace
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/2222 4<>/dev/tcp/127.0.0.1/9222 5<>/dev/tcp/127.0.0.1/6080"]
+      interval: 5s
+      start_period: 60s
+      start_interval: 1s
+    stop_grace_period: 20s
+
+networks:
+  code:
+  web:
+
+volumes:
+  bot-data:
+  keys:
+  sandbox-home:
+  sandbox-hostkeys:
+  browser-profile:
+  browser-hostkeys:

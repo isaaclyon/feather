@@ -1,0 +1,8 @@
+#!/bin/bash
+# Refuses a commit whose staged changes contain a secret. Turned on by scripts/setup.sh.
+set -euo pipefail
+if ! command -v gitleaks >/dev/null; then
+	echo "gitleaks is missing (brew install gitleaks, or https://github.com/gitleaks/gitleaks/releases)" >&2
+	exit 1
+fi
+exec gitleaks git --staged --redact --no-banner --verbose

@@ -1,0 +1,12 @@
+# Only the bot's key (published in /keys) opens this server, and only on the private Docker network.
+Port 2222
+HostKey /hostkeys/ssh_host_ed25519_key
+AuthorizedKeysFile /keys/bot.pub
+StrictModes no
+AllowUsers agent
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+UsePAM no
+DisableForwarding yes
+PrintMotd no

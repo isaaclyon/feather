@@ -1,0 +1,3 @@
+# Made-up values in upstream's redaction tests.
+bot/test/example/runtime.test.ts:generic-api-key:16
+bot/test/history/content.test.ts:private-key:423

@@ -1,0 +1,24 @@
+# Laid over compose.yml by test/run.mjs, under its own project name, so it never touches the real assistant's data.
+services:
+  bot:
+    environment:
+      TELEGRAM_BOT_TOKEN: "123456789:AAtesttesttesttesttesttesttesttest1" # made up. gitleaks:allow
+      TELEGRAM_ALLOWED_USER_IDS: "111"
+      TELEGRAM_API_ROOT: http://fakes:8080
+      OP_SERVICE_ACCOUNT_TOKEN: test-token
+      PI_PLUGINS: approval,reminders,helpers,skills,history,browser,vault,/fakes/model.mjs
+    volumes:
+      - ./test/fakes:/fakes:ro
+      - ./test/fakes/op:/usr/local/bin/op:ro
+      - ${TEST_WORKSPACE:?}:/workspace
+  sandbox:
+    volumes: ["${TEST_WORKSPACE:?}:/workspace"]
+  browser:
+    volumes: ["${TEST_WORKSPACE:?}:/workspace"]
+  fakes:
+    image: node:24-trixie-slim
+    init: true
+    command: node /fakes/server.mjs
+    networks: [code, web]
+    ports: ["127.0.0.1:18080:8080"]
+    volumes: ["./test/fakes:/fakes:ro"]
