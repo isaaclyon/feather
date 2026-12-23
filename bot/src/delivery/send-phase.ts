@@ -17,6 +17,7 @@ import { hasCallbackButtons, shortenButtonsData, splitRich, stripButtons } from 
 import { errorSummary } from "../runtime/log.ts";
 import { text as uiText } from "../runtime/texts.ts";
 import { classifyTelegramError, isBadRequest, telegramErrorSummary } from "../telegram/errors.ts";
+import { splitQuestions } from "../telegram/keyboard.ts";
 import type { TelegramPort } from "../telegram/port.ts";
 import { checkAnswer, quietAnswer } from "./answer-check.ts";
 import { finalReplyText } from "./final-text.ts";
@@ -128,7 +129,10 @@ async function answerText(job: Job, entryId: number): Promise<string> {
 function answerChunks(text: string, rich: boolean, htmlFrom: number | undefined): Chunk[] {
 	if (!rich) return splitForTelegram(text);
 	// A line `===PART===` (from a `prepareAnswer` hook or the agent) starts a new message.
-	const parts = text.split(/\n*^===PART===$\n*/m).flatMap((piece) => splitRich(shortenButtonsData(piece)));
+	// So does each question with its own buttons: they are shown under the whole message.
+	const parts = text
+		.split(/\n*^===PART===$\n*/m)
+		.flatMap((piece) => splitQuestions(shortenButtonsData(piece)).flatMap((each) => splitRich(each)));
 	const from = Math.min(htmlFrom ?? parts.length, parts.length);
 	const html = splitForTelegram(stripButtons(parts.slice(from).join("\n\n")));
 	return [...parts.slice(0, from).map((markdown) => ({ rich: markdown, html: "", plain: markdown })), ...html];

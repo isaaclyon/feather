@@ -212,7 +212,9 @@ test("owner update reaches sh, replies through the lane Bot API and persists ded
 	assert.equal(api.count("answerCallbackQuery"), 1);
 	assert.equal(requests.length, 2);
 	assert.match(requests[1] ?? "", /^select\b/);
-	assert.match(api.messages.get(sent.id)?.text ?? "", /✅ Выбрать/);
+	assert.deepEqual(api.messages.get(sent.id)?.markup, {
+		inline_keyboard: [[{ text: "✅ Выбрать", style: "success", disabled: {} }]],
+	});
 	assert.equal((await restarted.agent.harness.snapshot(LaneMap, BG))?.sh, sh);
 	assert.deepEqual(main.textsIn(CHAT), []);
 	assert.deepEqual((await readdir(join(dir, "data"))).filter((name) => name.endsWith(".sqlite")).sort(), [

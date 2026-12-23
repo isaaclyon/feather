@@ -176,40 +176,41 @@ test("T-tap: a tap is answered, admitted once as the user's reply with its conte
 	assert.equal(faux.state.callCount, 2, "the redelivered tap reached the model once");
 });
 
-test("T-tap-rows: two taps in one message mark their own rows; the first choice survives the second", async () => {
+test("T-tap-rows: two questions are two messages, each with its own buttons; taps mark only their own", async () => {
 	const twoRows = `${QUESTION}\n\nWhen?\n\n<tg-button-row><tg-button type="callback_data" data="Утром">Утром</tg-button><tg-button type="callback_data" data="Вечером">Вечером</tg-button></tg-button-row>`;
 	const faux = newFaux();
 	faux.setResponses([fauxAssistantMessage(twoRows), fauxAssistantMessage("Later."), fauxAssistantMessage("Updating.")]);
 	const { t, port } = await setup(faux);
 	await t.agent.channel.handleUpdate(textUpdate(CHAT, 20, "update?"));
-	const question = await waitFor(() => port.created(CHAT)[0], { what: "question" });
-	const text = () => port.messages.get(question.id)?.text ?? "";
-	await t.agent.channel.handleUpdate(callbackUpdate(CHAT, question.id, "Вечером"));
-	await waitFor(() => text().includes("✅ Вечером"), { what: "second row marked" });
-	assert.match(text(), /type="callback_data" data="Да, обновляй"/, "the first question is still answerable");
-	await t.agent.channel.handleUpdate(callbackUpdate(CHAT, question.id, "Да, обновляй"));
-	await waitFor(() => text().includes("✅ Да"), { what: "first row marked" });
-	assert.match(text(), /✅ Вечером/, "the second row keeps its choice");
-	assert.doesNotMatch(text(), /callback_data/);
+	await delivered(t);
+	const [first, second] = port.created(CHAT);
+	assert.ok(first !== undefined && second !== undefined);
+	assert.deepEqual([first.text, first.replyTo, second.replyTo], [QUESTION, 20, undefined]);
+	assert.equal(`${first.text}\n\n${second.text}`, twoRows);
+	const text = (id: number) => port.messages.get(id)?.text ?? "";
+	await t.agent.channel.handleUpdate(callbackUpdate(CHAT, second.id, "Вечером"));
+	await waitFor(() => text(second.id).includes("✅ Вечером"), { what: "second question marked" });
+	assert.equal(text(first.id), QUESTION, "the first question is still answerable");
+	await t.agent.channel.handleUpdate(callbackUpdate(CHAT, first.id, "Да, обновляй"));
+	await waitFor(() => text(first.id).includes("✅ Да"), { what: "first question marked" });
+	assert.doesNotMatch(text(first.id) + text(second.id), /callback_data/);
 	await waitFor(() => port.textsIn(CHAT).includes("Updating."), { what: "both taps answered" });
 	assert.equal(faux.state.callCount, 3);
 });
 
 test("Other: the tap opens a reply naming the question, and only the typed answer reaches the model", async () => {
 	const button = (data: string, label: string) => `<tg-button type="callback_data" data="${data}">${label}</tg-button>`;
-	const asked = [
+	const day = [
 		"Which day?",
 		button("Friday", "Friday"),
 		button("Saturday", "Saturday"),
 		button("tg-other:Which day?", "Other…"),
-		"How long?",
-		button("One hour", "One hour"),
-		button("tg-other:How long?", "Other…"),
 	].join("\n\n");
+	const long = ["How long?", button("One hour", "One hour"), button("tg-other:How long?", "Other…")].join("\n\n");
 	const faux = newFaux();
 	const seen: string[] = [];
 	faux.setResponses([
-		fauxAssistantMessage(asked),
+		fauxAssistantMessage(`${day}\n\n${long}`),
 		observe((messages) => seen.push(lastUserText(messages)), fauxAssistantMessage("Sunday it is.")),
 	]);
 	const port = new FakeTelegram();
@@ -224,14 +225,13 @@ test("Other: the tap opens a reply naming the question, and only the typed answe
 	const text = () => port.created(CHAT).find((m) => m.id === question.id)?.text ?? "";
 
 	await t.agent.channel.handleUpdate(callbackUpdate(CHAT, question.id, "tg-other:Which day?", { queryId: "o1" }));
-	assert.equal(text(), asked, "a refused reply box leaves the buttons usable");
+	assert.equal(text(), day, "a refused reply box leaves the buttons usable");
 	refuse = false;
 	await t.agent.channel.handleUpdate(callbackUpdate(CHAT, question.id, "tg-other:Which day?", { queryId: "o2" }));
 	const box = await waitFor(() => port.created(CHAT).find((m) => m.text === "✍️ Which day?"));
 	await waitFor(() => text().includes("✅ Other…"));
 	assert.doesNotMatch(text(), /data="(Friday|Saturday|tg-other:Which day\?)"/);
-	assert.match(text(), /data="One hour"/, "the second question is still answerable");
-	assert.match(text(), /data="tg-other:How long\?"/);
+	assert.ok(port.textsIn(CHAT).includes(long), "the second question is still answerable");
 	assert.equal(faux.state.callCount, 1, "the tap itself does not reach the model");
 
 	const reply = textUpdate(CHAT, 11, "Sunday");

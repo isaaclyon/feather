@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import type { Update } from "grammy/types";
 
 export type ApiCall = { method: string; body: Record<string, unknown> };
-export type ServerMessage = { id: number; chatId: number; text: string; replyTo?: number };
+export type ServerMessage = { id: number; chatId: number; text: string; replyTo?: number; markup?: unknown };
 
 /** A minimal Telegram Bot API over HTTP for end-to-end tests of the real grammY polling loop. */
 export class FakeBotApi {
@@ -136,6 +136,7 @@ export class FakeBotApi {
 			id,
 			chatId: Number(body.chat_id),
 			text,
+			markup: body.reply_markup,
 			...(reply?.message_id === undefined ? {} : { replyTo: reply.message_id }),
 		});
 		return ok({
@@ -150,9 +151,10 @@ export class FakeBotApi {
 		const message = this.messages.get(Number(body.message_id));
 		if (message === undefined)
 			return { ok: false, error_code: 400, description: "Bad Request: message to edit not found" };
-		if (message.text === textOf(body))
+		if (message.text === textOf(body) && rowsOf(message.markup) === rowsOf(body.reply_markup))
 			return { ok: false, error_code: 400, description: "Bad Request: message is not modified" };
 		message.text = textOf(body);
+		message.markup = body.reply_markup;
 		return ok(true);
 	}
 }
@@ -161,6 +163,11 @@ export class FakeBotApi {
 function textOf(body: Record<string, unknown>): string {
 	const rich = body.rich_message as { markdown?: string } | undefined;
 	return String(rich?.markdown ?? body.text);
+}
+
+/** The keyboard's rows, to compare; no keyboard and an empty one are the same. */
+function rowsOf(markup: unknown): string {
+	return JSON.stringify((markup as { inline_keyboard?: unknown[] } | undefined)?.inline_keyboard ?? []);
 }
 
 function strip(update: Update): Update {

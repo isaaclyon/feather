@@ -22,7 +22,7 @@ export const DEFAULT_CHOICES_GUIDE = `When the user has to choose (yes or no, a 
 <tg-button type="callback_data" data="tg-other:Which time suits you?">Other…</tg-button>
 - Data starting with tg-other: is the one exception to the rule above: the tap opens a reply box showing the text after the colon (the question, short, in the user's language), and what the user types arrives as a reply to it. Leave it out only when nothing else makes sense, as with yes or no.
 - data is at most 64 bytes (about 60 Latin or 30 Cyrillic letters). Labels are short: one or two words in a row, up to about 30 characters on a line of their own; explain longer options in the text above.
-- A row, or a run of single-button lines, is one question: a tap disables only that one. Several questions in one message each need their own question line above their buttons.
+- A row, or a run of single-button lines, is one question: a tap disables only that one. Several questions in one answer each need their own question line above their buttons, and each arrives as its own message.
 - After asking, end your turn; the answer starts the next one. Do not ask what you can find out or safely decide yourself.
 - url and copy_text buttons also exist: <tg-button type="url" url="https://…">Open</tg-button>, <tg-button type="copy_text" text="…">Copy</tg-button>.
 - The user may type an answer instead of tapping; treat both the same. No buttons on answers that ask nothing.`;

@@ -1,5 +1,6 @@
 import { Api, GrammyError, HttpError, InputFile } from "grammy";
 import { TelegramApiError, TelegramUnavailable, TelegramUnknown } from "./errors.ts";
+import { liftKeyboard } from "./keyboard.ts";
 import type { BotCommandSpec, ChatAction, SendOptions, TelegramPort } from "./port.ts";
 import { createRetryTransformer } from "./retry.ts";
 
@@ -29,7 +30,12 @@ export function createGrammyPort(options: GrammyPortOptions): TelegramPort {
 		sendMessage: (chatId, text, o, signal) =>
 			o.rich === true
 				? guard("sendRichMessage", async () => {
-						const sent = await pick(o).sendRichMessage(chatId, { markdown: text }, replyExtra(o), grammySignal(signal));
+						const { markdown, keyboard } = liftKeyboard(text);
+						const extra = {
+							...replyExtra(o),
+							...(keyboard.length === 0 ? {} : { reply_markup: { inline_keyboard: keyboard } }),
+						};
+						const sent = await pick(o).sendRichMessage(chatId, { markdown }, extra, grammySignal(signal));
 						return sent.message_id;
 					})
 				: guard(
@@ -38,12 +44,15 @@ export function createGrammyPort(options: GrammyPortOptions): TelegramPort {
 					),
 		editMessageText: (chatId, messageId, text, o, signal) =>
 			guard("editMessageText", async () => {
-				const content = o.rich === true ? { markdown: text } : text;
+				const { markdown, keyboard } = o.rich === true ? liftKeyboard(text) : { markdown: text, keyboard: [] };
+				const content = o.rich === true ? { markdown } : text;
+				// Always sent: an edit without buttons takes the old keyboard away.
+				const reply_markup = { inline_keyboard: keyboard };
 				await pick(o).editMessageText(
 					chatId,
 					messageId,
 					content,
-					o.html === true ? { parse_mode: "HTML" } : {},
+					o.html === true ? { parse_mode: "HTML", reply_markup } : { reply_markup },
 					grammySignal(signal),
 				);
 			}),
