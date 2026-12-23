@@ -35,6 +35,7 @@ If a step gives the same answer every time, write a script instead of working it
 
 - **Something you call when needed:** make it a skill, even if its `SKILL.md` only says what the script does, how to run it and what it prints. Your prompt lists skills, so you will find it again; a loose script gets forgotten. Take inputs as arguments, so it works for the next case too.
 - **Scheduled work and watchers:** use `job`. It runs a script on a cron schedule without using you, and does nothing when the script prints nothing. Keep these in `scripts/<name>/`, or in the skill they belong to.
+- **When the output needs your judgment,** give the job a `prompt`: what to do with it, what to compare it to, and when to stay quiet. You get it back with the output.
 - **Work that needs your judgment at a set time:** use `routine`. Plain reminders are routines too. You can also combine them: a job checks cheaply and wakes you only when there is something to judge.
 - Run the script by hand before scheduling it, including the case where it should print something. A watcher keeps what it last saw in a file, so it reports changes and does not repeat itself.
 - Check no more often than the owner needs, and be considerate to websites. `curl` is enough for most pages; `chromium --headless --no-sandbox --dump-dom URL` runs a page's JavaScript.

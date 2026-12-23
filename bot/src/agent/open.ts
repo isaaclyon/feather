@@ -14,6 +14,7 @@ import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { FileCredentialStore } from "../auth/credential-store.ts";
 import { createTelegramChannel, type TelegramChannel } from "../channel/create.ts";
 import { ChannelHookSet } from "../channel/hooks.ts";
+import { quietHooks } from "../channel/quiet.ts";
 import type { Config } from "../config/schema.ts";
 import { createJobsExtension, ownerZone } from "../jobs/index.ts";
 import { jobRunner } from "../jobs/run.ts";
@@ -96,6 +97,7 @@ export async function openAgent(config: Config, deps: OpenAgentDeps = {}): Promi
 	warnTextsProblems(log);
 	const staffStopTimeoutMs = stopWaitTimeoutMsFromEnv(env, log);
 	const hooks = new ChannelHookSet();
+	hooks.register(quietHooks);
 	const stt = deps.stt ?? sttFor(config);
 	const now = deps.now ?? Date.now;
 	const defaults = { model: ref, thinkingLevel: selected.thinkingLevel, cwd: config.workdir };

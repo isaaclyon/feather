@@ -22,3 +22,8 @@ services:
     networks: [code, web]
     ports: ["127.0.0.1:18080:8080"]
     volumes: ["./test/fakes:/fakes:ro"]
+
+# Fixed ranges, so the test also runs when other projects' networks have used up Docker's default ones.
+networks:
+  code: { ipam: { config: [{ subnet: 10.213.7.0/24 }] } }
+  web: { ipam: { config: [{ subnet: 10.213.8.0/24 }] } }

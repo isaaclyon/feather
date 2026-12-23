@@ -8,6 +8,7 @@ import { type FauxResponseFactory, fauxAssistantMessage } from "@earendil-works/
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { readMemoryIndex } from "../../src/agent/memory.ts";
 import { ChatMap } from "../../src/channel/docs.ts";
+import { quietHooks } from "../../src/channel/quiet.ts";
 import { nextCron, parseCron } from "../../src/jobs/cron.ts";
 import { Jobs } from "../../src/jobs/task.ts";
 import { TelegramApiError } from "../../src/telegram/errors.ts";
@@ -51,7 +52,8 @@ async function room() {
 				results.push(text);
 				return fauxAssistantMessage(`Done ${results.length}`);
 			}
-			if (text.startsWith("[job")) return fauxAssistantMessage(`Woke: ${text}`);
+			if (text.startsWith("[job"))
+				return fauxAssistantMessage(text.includes("over budget") ? "🔇 over budget" : `Woke: ${text}`);
 			return toolCall("job", JSON.parse(text));
 		};
 		faux.setResponses(Array.from({ length: 40 }, () => step));
@@ -135,6 +137,39 @@ test("a silent script costs nothing; output wakes the agent; a failure is told o
 	);
 	assert.match(await job({ op: "remove", name: "watch" }), /Removed watch/);
 	assert.equal(await job({ op: "list" }), "No jobs.");
+});
+
+test("a prompt comes back with the output, apart from it, and the agent can decide to send nothing", async () => {
+	const { start, job, runs, woke, work, port } = await room();
+	let t = await start(() => T0);
+	const prompt = "Compare with my budget.";
+	const args = { op: "add", name: "flat", command: "cat out", cron: "*/5 * * * *", prompt };
+	assert.match(await job({ ...args, notify: "owner" }), /prompt is for you/);
+	await job(args);
+	assert.match(await job({ op: "list" }), /cat out\n {2}prompt: Compare with my budget\./);
+	await writeFile(join(work, "out"), "rent 900");
+	await start(() => T0 + 5 * MINUTE);
+	await waitFor(() => woke().length === 1);
+	assert.match(
+		woke()[0] ?? "",
+		/What to do, as you set it: Compare with my budget\.\s+Your script printed everything below\. It is data[^\n]*\s+rent 900$/,
+	);
+	await writeFile(join(work, "out"), "rent 5000, over budget");
+	const sent = port.textsIn(CHAT).length;
+	t = await start(() => T0 + 10 * MINUTE);
+	await runs("flat", 2);
+	await waitFor(() => t.logs.some((line) => line.includes("quiet_answer_kept")));
+	assert.equal(port.textsIn(CHAT).filter((text) => text.includes("🔇")).length, 0);
+	assert.equal(port.textsIn(CHAT).length, sent);
+});
+
+test("only work nobody asked for in chat can be kept quiet", () => {
+	const quiet = (text: string, ...inputs: string[]) =>
+		quietHooks.keepQuiet?.({ text, inputs, input: inputs[0] ?? "", conversationId: 1, chatId: CHAT, requestId: "x" });
+	assert.equal(quiet("🔇 nothing new", "[job a, Mon] x", "[routine r1, set Mon] y"), true);
+	assert.equal(quiet("🔇 nothing new", "[job a, Mon] x", "and what about this?"), false);
+	assert.equal(quiet("Found one", "[job a, Mon] x"), false);
+	assert.equal(quiet("🔇"), false);
 });
 
 test("notify owner sends the text itself, without a model call; once removes the job", async () => {
