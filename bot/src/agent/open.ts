@@ -26,6 +26,7 @@ import { createDeepgramStt, deepgramEndpoint } from "../media/deepgram.ts";
 import { createOpenAiStt, withFallback } from "../media/openai-stt.ts";
 import type { Stt } from "../media/stt.ts";
 import { type LoadedPlugins, loadPlugins } from "../plugins/load.ts";
+import { withMcp } from "../plugins/mcp-store.ts";
 import { cancelReminderTask } from "../plugins/reminders/task.ts";
 import type { FatalHandler } from "../runtime/fatal.ts";
 import { errorSummary, type Logger, silentLogger } from "../runtime/log.ts";
@@ -186,7 +187,8 @@ export async function openAgent(config: Config, deps: OpenAgentDeps = {}): Promi
 		channel: (registered: Parameters<ChannelHookSet["register"]>[0]) => hooks.register(registered),
 		onHarness: (ready: (opened: Harness) => void) => harnessReady.push(ready),
 	};
-	const plugins = await loadPlugins(config.plugins, base, taken, (extension) => registry.install(extension));
+	const enabled = withMcp(config.plugins, config.dataDir);
+	const plugins = await loadPlugins(enabled, base, taken, (extension) => registry.install(extension));
 	const database = join(config.dataDir, DATABASE_FILE);
 	let usage: Awaited<ReturnType<typeof openRequestUsage>> | undefined;
 	const failed = async (error: unknown): Promise<never> => {

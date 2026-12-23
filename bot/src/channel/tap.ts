@@ -2,12 +2,14 @@ import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import type { Conversation, TaskId } from "@earendil-works/pi-durable";
 import type { CallbackQuery } from "grammy/types";
 import { contextLine, markChosen } from "../format/rich.ts";
+import { acceptGoogleTap } from "../plugins/mcp-confirm.ts";
 import { telegramErrorSummary } from "../telegram/errors.ts";
 import { APPROVAL_KEY, ApprovalDecision, parseApprovalData } from "./approval.ts";
 import { routable, topicId } from "./classify.ts";
 import { choiceTap } from "./commands/model.ts";
 import { Buttons, buttonMessageKey, ChatInfo, rememberButtons, topic } from "./docs.ts";
 import { admit } from "./intake.ts";
+import { mcpGateTap } from "./mcp-gate.ts";
 import { askOther, isOther } from "./other.ts";
 import type { ChannelRuntime } from "./scope.ts";
 
@@ -35,6 +37,8 @@ export async function handleTap(rt: ChannelRuntime, query: CallbackQuery): Promi
 	const route = topic(topicId(message));
 	const chatId = message.chat.id;
 	const messageId = message.message_id;
+	if (await mcpGateTap(rt, query.data, { chatId, messageId, ...route })) return;
+	if (acceptGoogleTap(query.data, chatId, messageId)) return;
 	const approval = parseApprovalData(query.data);
 	if (approval !== undefined) return approvalTap(rt, approval, chatId, messageId, route.threadId);
 	if (await choiceTap(rt, query.data, { chatId, messageId, ...route })) return;

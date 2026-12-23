@@ -11,7 +11,8 @@ My personal, self-improving assistant on Telegram. It runs on my own hardware in
 - **Handles credentials carefully.** It can use logins from one 1Password vault without the model seeing the values.
 - **Keeps going.** Jobs, routines and unfinished work survive restarts.
 - **Asks with buttons.** When it needs a decision, I tap an option or "Other" to type my own.
-- **Asks first.** It is told to get my approval before it spends money, messages people, publishes or deletes. Nothing enforces this beyond its instructions.
+- **Connects to [remote MCP servers](docs/mcp-login.md).** One Google sign-in gives access to Gmail and Calendar. Known reads run freely. Other Google tools are either blocked or require a tap on the exact call.
+- **Asks first.** The bot enforces approvals for MCP tools outside the read list. For other routes, including the browser and shell, asking before it spends money, messages people, publishes or deletes is still only an instruction.
 
 In Telegram: `/model`, `/thinking`, `/new`, `/stop`, `/compact`, `/status`, `/help`.
 
@@ -58,6 +59,10 @@ First time:
 Then `just logs`, `just status` and `just shell`. Never run two copies with the same bot token.
 
 Anyone who can edit this directory or run Docker can reach the bot's credentials.
+
+## Connect Gmail and Calendar
+
+From this checkout on your Mac, run `just mcp-login google /path/to/client.json` with a Google **Desktop app** OAuth client. See [setup, permissions and disconnect](docs/mcp-login.md). No public callback server or changes to `.env` are needed. Keep the client JSON outside this repository.
 
 ## Everyday commands
 

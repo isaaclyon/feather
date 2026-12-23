@@ -14,6 +14,14 @@ check:
 deploy:
     ./deploy/deploy.sh
 
+# Connect Google or a named remote MCP server using a private file on this Mac
+mcp-login name file:
+    node scripts/mcp-login.mjs {{quote(name)}} {{quote(file)}}
+
+# Forget a connection on the server (also revoke it with the provider)
+mcp-remove name:
+    node scripts/mcp-login.mjs --remove {{quote(name)}}
+
 # Follow the bot's log on the server
 logs:
     ssh -t {{host}} '{{remote}} logs -f --tail 100 bot'

@@ -22,7 +22,7 @@ const LABEL_BYTES = 40;
 type Settings = { readonly port: () => TelegramPort; readonly rich: boolean; readonly timeoutMs: number };
 type Ctx = Pick<PluginContext, "env" | "problem" | "log">;
 
-function parseMinutes(ctx: Ctx): number {
+export function parseMinutes(ctx: Pick<Ctx, "env" | "problem">): number {
 	const raw = ctx.env.PI_APPROVAL_TIMEOUT_MINUTES?.trim();
 	if (!raw) return DEFAULT_APPROVAL_MINUTES;
 	if (/^[1-9]\d{0,4}$/.test(raw)) return Number(raw);

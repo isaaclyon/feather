@@ -1,5 +1,6 @@
 import { type ConversationId, defineDoc, defineSignal, type TaskId, type Tx } from "@earendil-works/pi-durable";
 import { bool, obj, opt, str } from "@earendil-works/pi-schema";
+import { refusePendingMcp } from "./mcp-gate.ts";
 
 /**
  * The owner's answer to an `ask_approval` gate, delivered to the parked tool call's task: a tap on one of its two
@@ -51,9 +52,11 @@ export function inputText(content: unknown): string {
 
 /**
  * In the commit that admits a typed message: every gate waiting in the conversation wakes with that text, so the
- * answer is not stuck behind the gate. The message itself is still admitted and answered after it.
+ * answer is not stuck behind the gate. The message itself is still admitted and answered after it. MCP calls waiting
+ * for a tap are refused: text never approves them.
  */
 export async function answerPendingWithText(tx: Tx, conversationId: ConversationId, content: unknown): Promise<void> {
+	await refusePendingMcp(tx, conversationId);
 	const pending = await tx.doc(ApprovalPending, conversationId);
 	const ids = Object.keys(pending.items);
 	if (ids.length === 0) return;

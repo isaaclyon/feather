@@ -1,4 +1,6 @@
 .env
+client_secret*.json
+.mcp.json
 /workspace/
 /backups/
 node_modules/

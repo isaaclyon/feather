@@ -39,36 +39,11 @@ as an error it can read; the answer goes on.
 
 ## MCP servers: `mcp`
 
-Connects the [MCP](https://modelcontextprotocol.io) servers listed in `<PI_WORKDIR>/.mcp.json` (another file:
-`PI_MCP_CONFIG`). The format is the one Claude Code and other clients use:
+Feather loads remote Streamable HTTP tools from the bot's private MCP database at startup. Installing the first connection enables the plugin automatically. See [connection setup](../../docs/mcp-login.md). The upstream workspace `.mcp.json`, environment expansion, `PI_MCP_CONFIG` and command-based servers are deliberately not supported.
 
-```json
-{
-  "mcpServers": {
-    "files": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/me/work"],
-      "env": { "LOG_LEVEL": "info" }
-    },
-    "github": {
-      "url": "https://api.githubcopilot.com/mcp/",
-      "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" }
-    }
-  }
-}
-```
-
-- A server with `command` runs on the server as a child process (`args`, `env` and `cwd` are optional; `cwd` is
-  relative to `PI_WORKDIR`). A server with `url` is reached over HTTP. Servers that need an OAuth sign-in are not
-  supported yet.
-- `${NAME}` is replaced with the variable from the env file, so tokens stay in the env file. Like `bash`, a server
-  process gets no secrets from the service environment, only the ones its config names.
-- Each tool becomes `mcp__<server>__<tool>`, for example `mcp__github__create_issue`.
-- A server that does not start, or does not answer within 30 seconds (`PI_MCP_TIMEOUT`), is reported in one chat
-  line while the others work. Tools are read once at start: a change in a server or in the file needs a service
-  restart, and so does a server that stopped while running.
-- A tool call cut off by a restart is never repeated by itself: it may already have done something, so the model is
-  told it was interrupted and checks first.
+- Tools are named `mcp__<server>__<tool>`. If names collide after sanitizing, neither is available.
+- Only explicitly allowed reads run freely. Every other available call waits for a one-use approval under the exact arguments, even from code mode or a helper. Unknown Google tools are excluded. Text cannot approve.
+- A failed connection appears in `/status`. Restart after fixing it. Interrupted calls are not replayed.
 
 ## Skills: `skills`
 
