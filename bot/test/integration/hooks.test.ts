@@ -177,14 +177,14 @@ test("T2590: an allowQuiet machine answer with an owner question is delivered wi
 	faux.setResponses([fauxAssistantMessage("Нужно решение. ❓ Подтвердить оплату?")]);
 	const { t, port } = await setup(
 		faux,
-		`{ keepQuiet: (turn) => turn.text.trim().startsWith("🔇") && turn.inputs.every((i) => i.startsWith("[reminder")),
+		`{ keepQuiet: (turn) => turn.text.trim().startsWith("🔇") && turn.inputs.every((i) => i.startsWith("[routine")),
 		   checkAnswer: (turn) => {
-		     const machine = turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[reminder"));
+		     const machine = turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[routine"));
 		     if (!machine || turn.text.trim().startsWith("🔇")) return undefined;
 		     return { request: "машинный ход: 🔇 одной строкой", rules: ["machine-quiet"], allowQuiet: true };
 		   } }`,
 	);
-	await t.agent.channel.handleUpdate(textUpdate(CHAT, 1, "[reminder r1] check"));
+	await t.agent.channel.handleUpdate(textUpdate(CHAT, 1, "[routine r1] check"));
 	await delivered(t);
 	assert.deepEqual(port.textsIn(CHAT), ["Нужно решение. ❓ Подтвердить оплату?"]);
 	assert.equal(faux.state.callCount, 1, "no quiet rewrite request reaches the model");
@@ -200,19 +200,19 @@ test("T2590: callback buttons count as an owner question; a rhetorical question 
 	]);
 	const { t, port } = await setup(
 		faux,
-		`{ keepQuiet: (turn) => turn.text.trim().startsWith("🔇") && turn.inputs.every((i) => i.startsWith("[reminder")),
+		`{ keepQuiet: (turn) => turn.text.trim().startsWith("🔇") && turn.inputs.every((i) => i.startsWith("[routine")),
 		   checkAnswer: (turn) => {
-		     const machine = turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[reminder"));
+		     const machine = turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[routine"));
 		     if (!machine || turn.text.trim().startsWith("🔇")) return undefined;
 		     return { request: "машинный ход: 🔇 одной строкой", rules: ["machine-quiet"], allowQuiet: true };
 		   } }`,
 	);
-	await t.agent.channel.handleUpdate(textUpdate(CHAT, 1, "[reminder r1] choose"));
+	await t.agent.channel.handleUpdate(textUpdate(CHAT, 1, "[routine r1] choose"));
 	await delivered(t, 1);
 	assert.deepEqual(port.textsIn(CHAT), [
 		`Выбери: &lt;tg-button type="callback_data" data="yes"&gt;Да&lt;/tg-button&gt;`,
 	]);
-	await t.agent.channel.handleUpdate(textUpdate(CHAT, 2, "[reminder r2] rhetorical"));
+	await t.agent.channel.handleUpdate(textUpdate(CHAT, 2, "[routine r2] rhetorical"));
 	await waitFor(() => t.logs.filter((line) => line.includes("quiet_answer_kept")).length >= 1);
 	assert.equal(faux.state.callCount, 3, "the rhetorical question still gets a machine-quiet rewrite");
 	assert.deepEqual(port.textsIn(CHAT), [
@@ -229,14 +229,14 @@ test("T2068: allowQuiet rewrite keeps a machine turn quiet when rewritten to �
 	]);
 	const { t, port } = await setup(
 		faux,
-		`{ keepQuiet: (turn) => turn.text.trim().startsWith("🔇") && turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[reminder")),
+		`{ keepQuiet: (turn) => turn.text.trim().startsWith("🔇") && turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[routine")),
 		   checkAnswer: (turn) => {
-		     const machine = turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[reminder"));
+		     const machine = turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[routine"));
 		     if (!machine || turn.text.trim().startsWith("🔇") || turn.text.trim().startsWith("🔴")) return undefined;
 		     return { request: "машинный ход: 🔇 одной строкой", rules: ["machine-quiet"], allowQuiet: true };
 		   } }`,
 	);
-	await t.agent.channel.handleUpdate(textUpdate(CHAT, 1, "[reminder r279436] check"));
+	await t.agent.channel.handleUpdate(textUpdate(CHAT, 1, "[routine r279436] check"));
 	await waitFor(() => t.logs.some((line) => line.includes("quiet_answer_kept")));
 	await delivered(t);
 	assert.deepEqual(seen, ["машинный ход: 🔇 одной строкой"]);
@@ -252,14 +252,14 @@ test("T2068: allowQuiet rewrite still sends an urgent 🔴 alert rewritten on a 
 	]);
 	const { t, port } = await setup(
 		faux,
-		`{ keepQuiet: (turn) => turn.text.trim().startsWith("🔇") && turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[reminder")),
+		`{ keepQuiet: (turn) => turn.text.trim().startsWith("🔇") && turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[routine")),
 		   checkAnswer: (turn) => {
-		     const machine = turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[reminder"));
+		     const machine = turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[routine"));
 		     if (!machine || turn.text.trim().startsWith("🔇") || turn.text.trim().startsWith("🔴")) return undefined;
 		     return { request: "машинный ход: 🔇 одной строкой", rules: ["machine-quiet"], allowQuiet: true };
 		   } }`,
 	);
-	await t.agent.channel.handleUpdate(textUpdate(CHAT, 1, "[reminder r1] check"));
+	await t.agent.channel.handleUpdate(textUpdate(CHAT, 1, "[routine r1] check"));
 	await delivered(t);
 	assert.deepEqual(port.textsIn(CHAT), ["🔴 У клиента Elemis зависла оплата."]);
 });

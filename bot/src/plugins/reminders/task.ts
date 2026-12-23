@@ -37,7 +37,7 @@ const LATE_MS = 2 * 60_000;
 
 export function wakeNote(id: string, entry: Reminder, due: number, now: number): string {
 	const late = now - due > LATE_MS ? `, was due ${formatLocal(due, entry.tz)}, late: the service was down` : "";
-	return `[reminder ${id}, set ${formatLocal(entry.setAt, entry.tz)}${late}] ${entry.text}`;
+	return `[routine ${id}, set ${formatLocal(entry.setAt, entry.tz)}${late}] ${entry.text}`;
 }
 
 /** Why a due reminder must not wake the agent, or undefined. */

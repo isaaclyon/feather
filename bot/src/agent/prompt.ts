@@ -1,5 +1,6 @@
-import { readFile, stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { defineExtension, type Extension, section } from "@earendil-works/pi-durable";
+import { readInside } from "../runtime/inside.ts";
 
 const MAX_INSTRUCTIONS_BYTES = 64 * 1024;
 
@@ -31,29 +32,16 @@ export function preambleText(workdir: string | undefined, rich = false, choicesG
 	].join("\n");
 }
 
-type Cached = { mtimeMs: number; size: number; text: string };
-
-/** Reads the instructions file per request, re-reading only when its mtime or size changed. */
+/**
+ * Reads the instructions file for each request. The agent can edit it, so a link that leads out of its directory (to
+ * the bot's own files) is not followed.
+ */
 export function createInstructionsReader(path: string): () => Promise<string> {
-	let cached: Cached | undefined;
 	return async () => {
-		const info = await stat(path).catch(() => undefined);
-		if (info === undefined || !info.isFile()) {
-			cached = undefined;
-			return wrap(path, "none");
-		}
-		if (cached?.mtimeMs !== info.mtimeMs || cached.size !== info.size) {
-			cached = { mtimeMs: info.mtimeMs, size: info.size, text: await readCapped(path) };
-		}
-		return wrap(path, cached.text);
+		const file = await readInside(dirname(path), path, MAX_INSTRUCTIONS_BYTES);
+		if (file === undefined) return wrap(path, "none");
+		return wrap(path, file.cut ? `${file.text}\n[truncated: file is larger than 64 KB]` : file.text);
 	};
-}
-
-async function readCapped(path: string): Promise<string> {
-	const bytes = await readFile(path).catch(() => undefined);
-	if (bytes === undefined) return "none (file unreadable)";
-	if (bytes.length <= MAX_INSTRUCTIONS_BYTES) return bytes.toString("utf8");
-	return `${bytes.subarray(0, MAX_INSTRUCTIONS_BYTES).toString("utf8")}\n[truncated: file is larger than 64 KB]`;
 }
 
 function wrap(path: string, body: string): string {

@@ -62,9 +62,9 @@ test("T-upgrade-cancel: a reminder sleeping across reopen is cancelled immediate
 	let id = "";
 	const faux = newFaux();
 	faux.setResponses([
-		toolCall("remind", { op: "add", text: "later", in: "1" }),
+		toolCall("routine", { op: "add", text: "later", in: "1" }),
 		(context) => {
-			id = /Reminder (r\d+)/.exec(textOf(context.messages.at(-1)))?.[1] ?? "";
+			id = /Routine (r\d+)/.exec(textOf(context.messages.at(-1)))?.[1] ?? "";
 			return fauxAssistantMessage("set");
 		},
 	]);
@@ -80,7 +80,7 @@ test("T-upgrade-cancel: a reminder sleeping across reopen is cancelled immediate
 		);
 		await first.close();
 		const cancel = newFaux();
-		cancel.setResponses([toolCall("remind", { op: "cancel", id }), fauxAssistantMessage("cancelled")]);
+		cancel.setResponses([toolCall("routine", { op: "cancel", id }), fauxAssistantMessage("cancelled")]);
 		const second = await startTestAgent({ dir, port, faux: cancel, config, deps });
 		try {
 			await second.agent.channel.handleUpdate(textUpdate(CHAT, 2, "cancel"));

@@ -31,7 +31,7 @@ const PARAMETERS = {
 		at: { type: "string", description: "add: local date-time such as 2026-10-15T09:00 (or with Z or an offset)" },
 		in: { type: "integer", minimum: 1, description: "add: minutes from now, instead of at" },
 		every: { type: "string", description: "add, optional: daily, weekdays, weekly or a number of minutes (5 or more)" },
-		id: { type: "string", description: "cancel: the reminder id from list" },
+		id: { type: "string", description: "cancel: the routine id from list" },
 	},
 	required: ["op"],
 } as Schema;
@@ -46,7 +46,7 @@ function dueOf(args: Args, now: number, tz: string): number {
 	if ((args.at === undefined) === (args.in === undefined)) throw new Error("add needs exactly one of at or in");
 	const due = args.at === undefined ? now + (args.in ?? 0) * 60_000 : parseAt(args.at, tz);
 	if (due <= now) throw new Error(`${formatLocal(due, tz)} is in the past; now is ${formatLocal(now, tz)} (${tz})`);
-	if (due - now > MAX_AHEAD_MS) throw new Error("a reminder can be at most 366 days ahead");
+	if (due - now > MAX_AHEAD_MS) throw new Error("a routine can be at most 366 days ahead");
 	return due;
 }
 
@@ -67,7 +67,7 @@ async function add(args: Args, api: ToolExecutionApi, context: Context, options:
 		const doc = await tx.doc(Reminders, root);
 		if (Object.hasOwn(doc.items, id)) return { ...(doc.items[id] as Reminder) }; // a rerun after a restart
 		if (Object.keys(doc.items).length >= MAX_PENDING)
-			throw new Error(`${MAX_PENDING} reminders are pending; cancel some first`);
+			throw new Error(`${MAX_PENDING} routines are pending; cancel some first`);
 		doc.items[id] = entry;
 		await tx.createTask(
 			api.registry.task(REMIND_TASK) as unknown as ReminderTask,
@@ -76,7 +76,7 @@ async function add(args: Args, api: ToolExecutionApi, context: Context, options:
 		);
 		return entry;
 	}, context);
-	return `Reminder ${id}: ${formatLocal(stored.next, tz)} (${tz})${everyText(stored.every)}.`;
+	return `Routine ${id}: ${formatLocal(stored.next, tz)} (${tz})${everyText(stored.every)}.`;
 }
 
 async function list(api: ToolExecutionApi, context: Context, options: Options): Promise<string> {
@@ -88,7 +88,7 @@ async function list(api: ToolExecutionApi, context: Context, options: Options): 
 		.sort(([, a], [, b]) => a.next - b.next)
 		.map(([id, r]) => `${id}  ${formatLocal(r.next, options.tz)}${everyText(r.every)}  ${r.text.slice(0, 80)}`);
 	const head = `Now: ${formatLocal(options.now(), options.tz)} (${options.tz})`;
-	return [head, ...(lines.length > 0 ? lines : ["No reminders."])].join("\n");
+	return [head, ...(lines.length > 0 ? lines : ["No routines."])].join("\n");
 }
 
 async function cancel(args: Args, api: ToolExecutionApi, context: Context, options: Options): Promise<string> {
@@ -99,7 +99,7 @@ async function cancel(args: Args, api: ToolExecutionApi, context: Context, optio
 		const text = Object.hasOwn(doc.items, id) ? doc.items[id]?.text : undefined;
 		return { root, text };
 	}, context);
-	if (entry.text === undefined) throw new Error(`no reminder ${JSON.stringify(id)}; see op list`);
+	if (entry.text === undefined) throw new Error(`no routine ${JSON.stringify(id)}; see op list`);
 	await options.cancelReminder(entry.root, id, context);
 	await api.commit(async (tx) => {
 		delete (await tx.doc(Reminders, entry.root)).items[id];
@@ -108,16 +108,17 @@ async function cancel(args: Args, api: ToolExecutionApi, context: Context, optio
 }
 
 const SECTION = [
-	"remind: op add sets a reminder: text plus at (a local date-time) or in (minutes), optional every (daily, weekdays,",
+	"routine: op add sets one: text plus at (a local date-time) or in (minutes), optional every (daily, weekdays,",
 	"weekly or minutes); op list shows them with ids; op cancel removes one by id. Tell the user the time the tool returns.",
-	"A message starting with [reminder …] is a reminder coming due: do what its text says and answer the user.",
+	"A message starting with [routine …] is one coming due: do what its text says and answer the user.",
 	"There is no separate task list: keep lists in files in the working directory when asked.",
 ];
 
 export function createRemindersExtension(options: Options): Extension {
 	const tool: ToolRegistration = {
-		name: "remind",
-		description: "Set, list or cancel reminders. A due reminder wakes you with its text in this chat.",
+		name: "routine",
+		description:
+			"Set, list or cancel routines: work you do yourself at a set time, once or repeating. When due, one wakes you with its text in this chat. Also for plain reminders.",
 		parameters: PARAMETERS,
 		replay: "safe",
 		execute: async (raw, api, context) => {
@@ -135,7 +136,7 @@ export function createRemindersExtension(options: Options): Extension {
 	return defineExtension({
 		name: "reminders",
 		tools: [tool],
-		sections: [section("reminders", () => [today(), ...SECTION].join("\n"))],
+		sections: [section("routines", () => [today(), ...SECTION].join("\n"))],
 	});
 }
 

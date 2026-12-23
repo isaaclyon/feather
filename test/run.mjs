@@ -128,6 +128,20 @@ try {
 		assert.match(result.text, /got /);
 		assert.doesNotMatch(result.text, /hunter2/);
 	});
+	await step("runs a scheduled script in the sandbox and sends what it prints, without the model", async () => {
+		const [added] = await script([
+			["job", { op: "add", name: "watch", command: "whoami; pwd; echo $((6 * 7))", cron: "* * * * *", notify: "owner", once: true }],
+		]);
+		assert.ok(!added.error, added.text);
+		const { model } = await api("/state");
+		const done = await until("the job's message", async () => {
+			const now = await api("/state");
+			return now.sent.some((message) => message.body.includes("agent\\n/workspace\\n42")) && now;
+		}, 80_000);
+		assert.equal(done.model.length, model.length);
+		const [dom] = await script([["bash", { command: "chromium --headless --no-sandbox --dump-dom 'data:text/html,<p id=a></p><script>a.textContent=6*7</script>' 2>/dev/null" }]]);
+		assert.match(dom.text, />42</);
+	});
 	await step("stays signed in when the browser is rebuilt, and reconnects to it", async () => {
 		compose("up", "-d", "--wait", "--force-recreate", "--no-deps", "browser");
 		const [, page] = await script([

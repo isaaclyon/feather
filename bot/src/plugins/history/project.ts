@@ -63,7 +63,7 @@ export function words(text: string): string[] {
 	return normalize(text).match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
-const REMINDER = /^\[reminder[\s,\]]/iu;
+const REMINDER = /^\[(?:reminder|routine)[\s,\]]/iu;
 const GUARD = /^\[(?:cto|сторож|деньги)|^\[[^\]\n]{1,80}\][^\n]{0,40}нужна реакция/iu;
 /**
  * Machine inputs that reach pi without a bracket, as the corpus has them (09.11): the facts gate returning an unsent

@@ -28,17 +28,17 @@ test("topic reminders are listed separately and wake their original topic after 
 		const last = context.messages.at(-1);
 		if (last?.role === "toolResult") return fauxAssistantMessage(textOf(last));
 		return lastUserText(context.messages) === "set reminder"
-			? toolCall("remind", { op: "add", text: "topic task", in: 1 })
-			: toolCall("remind", { op: "list" });
+			? toolCall("routine", { op: "add", text: "topic task", in: 1 })
+			: toolCall("routine", { op: "list" });
 	};
 	faux.setResponses(Array.from({ length: 10 }, () => step));
 	const config = { PI_PLUGINS: "reminders" };
 	const one = await startTestAgent({ dir, port, faux, config, deps: { now: () => now } });
 	try {
 		await one.agent.channel.handleUpdate(textUpdate(CHAT, 1, "set reminder", { threadId: 41 }));
-		await waitFor(() => port.created(CHAT).some((m) => m.text.startsWith("Reminder r")));
+		await waitFor(() => port.created(CHAT).some((m) => m.text.startsWith("Routine r")));
 		await one.agent.channel.handleUpdate(textUpdate(CHAT, 2, "list reminders", { threadId: 42 }));
-		const listed = await waitFor(() => port.created(CHAT).find((m) => m.text.includes("No reminders.")));
+		const listed = await waitFor(() => port.created(CHAT).find((m) => m.text.includes("No routines.")));
 		assert.equal(listed.threadId, 42);
 		const map = await one.agent.harness.snapshot(ChatMap, BG);
 		const original = map?.chats[chatKey(CHAT, 41)] as ConversationId;

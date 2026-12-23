@@ -25,9 +25,9 @@ afterEach(async () => {
 
 /** Rules like pi's: a machine-only turn may stay quiet (🔇); a turn with the owner's word needs a colored answer. */
 const RULES = `{
-	keepQuiet: (turn) => turn.text.trim().startsWith("🔇") && turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[reminder")),
+	keepQuiet: (turn) => turn.text.trim().startsWith("🔇") && turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[routine")),
 	checkAnswer: (turn) => {
-		const machine = turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[reminder"));
+		const machine = turn.inputs.length > 0 && turn.inputs.every((i) => i.startsWith("[routine"));
 		if (machine) return turn.text.trim().startsWith("🔇") ? undefined : { request: "machine: 🔇", rules: ["machine-quiet"], allowQuiet: true };
 		return turn.text.startsWith("🟢") ? undefined : { request: "owner: start with 🟢", rules: ["color"] };
 	},

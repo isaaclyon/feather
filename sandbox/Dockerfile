@@ -1,6 +1,6 @@
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
-	bash build-essential ca-certificates curl fd-find ffmpeg file git imagemagick jq less nodejs npm openssh-server \
+	bash build-essential ca-certificates chromium curl fd-find ffmpeg file git imagemagick jq less nodejs npm openssh-server \
 	poppler-utils procps python3 python3-pip python3-venv ripgrep rsync sqlite3 sudo unzip wget xz-utils zip \
 	&& ln -s /usr/bin/fdfind /usr/local/bin/fd && rm -rf /var/lib/apt/lists/*
 # The agent may install packages here. They last until the container is rebuilt; /home/agent and /workspace persist.

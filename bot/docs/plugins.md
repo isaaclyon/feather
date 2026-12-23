@@ -131,10 +131,10 @@ text is all it knows. Several helper calls in one answer run at the same time.
 
 ## Reminders: `reminders`
 
-Gives the agent a `remind` tool with three operations: `add` (a text plus `at`, a date and time, or `in`, minutes from
+Gives the agent a `routine` tool with three operations: `add` (a text plus `at`, a date and time, or `in`, minutes from
 now; optional `every`: `daily`, `weekdays`, `weekly` or a number of minutes, at least 5), `list` (pending reminders
 with ids and next times) and `cancel` (by id). When a reminder comes due, the agent gets its text as a message marked
-`[reminder …]`, does what it says and answers in the chat like any other answer.
+`[routine …]`, does what it says and answers in the chat like any other answer.
 
 | Setting | Default | What it does |
 |---|---|---|

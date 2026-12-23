@@ -63,7 +63,7 @@ variables win over the file). Invalid values stop the daemon at start with one l
 | `PI_TEXTS` | no | unset | JSON file replacing the texts in [Texts](#texts) |
 | `PI_INDICATOR_BACKGROUND` | no | `on` | `off`: runs without an owner's message (reminder, internal task, intake, helper report) show no typing and no draft |
 | `PI_INDICATOR_LABEL` | no | `⚙ background: {kind}` | First line of a background run's draft |
-| `PI_INDICATOR_KINDS` | no | `remind:=reminder,internal:=internal task,in:=intake,helper-report:=helper report` | `{kind}` by the run's request-id prefix (`prefix=kind`, comma-separated, first match wins) |
+| `PI_INDICATOR_KINDS` | no | `remind:=routine,job:=job,internal:=internal task,in:=intake,helper-report:=helper report` | `{kind}` by the run's request-id prefix (`prefix=kind`, comma-separated, first match wins) |
 | `PI_INDICATOR_KIND_OTHER` | no | `background task` | `{kind}` when no prefix matches |
 | `PI_INDICATOR_COMPACTING` | no | `🗜 compacting memory` | Draft line while a compaction runs inside the run; empty: no line |
 | `PI_INDICATOR_EDIT_MS` | no | `1000` | Least milliseconds between two preview updates (1000..60000) |

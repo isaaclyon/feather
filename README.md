@@ -2,11 +2,14 @@
 
 My personal, self-improving assistant on Telegram. It runs on my own hardware in Docker, on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) with Claude.
 
-- **Improves with use.** It writes what it learns about me to Markdown notes, corrects old ones, and can write its own skills in `workspace/skills/`.
+- **Tends its own notes.** What it learns about me goes into Markdown files that it keeps current. Their index is in every prompt.
+- **Skills:** methods it saved for itself, with scripts where useful, and uses when they fit.
+- **Jobs:** scripts it runs on a cron schedule, for example to watch a website. They use no model calls until there is something to report.
+- **Routines:** work it does itself at a set time, once or repeating. Plain reminders are routines too.
 - **Does real work.** It runs code in a Linux sandbox with internet access, and can script its own tools (code mode) for longer jobs.
 - **Uses the web as a person would.** It has a real Chrome that stays signed in, and I can watch or take over from my phone.
 - **Handles credentials carefully.** It can use logins from one 1Password vault without the model seeing the values.
-- **Keeps going.** Reminders and unfinished work survive restarts.
+- **Keeps going.** Jobs, routines and unfinished work survive restarts.
 - **Asks first.** It is told to get my approval before it spends money, messages people, publishes or deletes. Nothing enforces this beyond its instructions.
 
 In Telegram: `/model`, `/thinking`, `/new`, `/stop`, `/compact`, `/status`, `/help`.
@@ -21,7 +24,7 @@ This is a personal project, shared as it is. Fork it if it is useful to you.
 | `sandbox` | Linux with internet access, where the agent's commands run. |
 | `browser` | A real Chrome with a permanent profile, viewable from your own browser. |
 
-All three share `./workspace` as `/workspace`. The agent's memory is Markdown in `workspace/memory/`.
+All three share `./workspace` as `/workspace`. The agent's notes, skills and scripts are plain files there, and its instructions are in `workspace/AGENTS.md`.
 
 ## Set up
 

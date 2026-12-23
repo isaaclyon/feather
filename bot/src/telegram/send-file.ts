@@ -11,6 +11,7 @@ import { obj, opt, str } from "@earendil-works/pi-schema";
 import { probeImage } from "../agent/tools/image-probe.ts";
 import { ChatInfo } from "../channel/docs.ts";
 import { truncate } from "../format/escape.ts";
+import { openInside } from "../runtime/inside.ts";
 import type { Logger } from "../runtime/log.ts";
 import { classifyTelegramError, telegramErrorSummary } from "./errors.ts";
 import type { TelegramPort } from "./port.ts";
@@ -74,11 +75,16 @@ async function sendFile(
 type Located = { path: string; size: number };
 
 async function locate(path: string, cwd: string | undefined): Promise<Located | string> {
-	const absolute = resolve(cwd ?? process.cwd(), path);
+	const root = cwd ?? process.cwd();
+	const absolute = resolve(root, path);
 	try {
 		const real = await realpath(absolute);
 		const info = await stat(real);
 		if (!info.isFile()) return `${path} is not a regular file.`;
+		// The bot can read its own logins; what the agent names must be in the workspace, links included.
+		const file = await openInside(root, real);
+		if (file === undefined) return `${path} is outside the workspace. Copy it into ${root} first.`;
+		await file.close();
 		return { path: real, size: info.size };
 	} catch {
 		return `File not found or not readable: ${path}`;

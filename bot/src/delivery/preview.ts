@@ -32,7 +32,7 @@ export type IndicatorSettings = {
  *       off: such runs show nothing, as before T2585.
  *   PI_INDICATOR_LABEL             text with {kind}           ⚙ background: {kind}
  *       First line of a background draft.
- *   PI_INDICATOR_KINDS             prefix=kind,prefix=kind    remind:=reminder,internal:=internal task,in:=intake,helper-report:=helper report
+ *   PI_INDICATOR_KINDS             prefix=kind,prefix=kind    remind:=routine,job:=job,internal:=internal task,in:=intake,helper-report:=helper report
  *       {kind} by the run's request-id prefix; the first matching prefix wins.
  *   PI_INDICATOR_KIND_OTHER        text                       background task
  *       {kind} when no prefix matches.
@@ -51,7 +51,8 @@ export const INDICATOR_DEFAULTS: Readonly<IndicatorSettings> = Object.freeze({
 	background: true,
 	label: "⚙ background: {kind}",
 	kinds: Object.freeze([
-		["remind:", "reminder"],
+		["remind:", "routine"],
+		["job:", "job"],
 		["internal:", "internal task"],
 		["in:", "intake"],
 		["helper-report:", "helper report"],

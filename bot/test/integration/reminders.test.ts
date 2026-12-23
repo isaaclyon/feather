@@ -35,7 +35,7 @@ function agentSteps(script: FauxResponseStep[], results: Result[] = []): FauxRes
 	const step: FauxResponseFactory = (context, ...rest) => {
 		const last = context.messages.at(-1);
 		if (last?.role === "toolResult") results.push({ error: last.isError, text: textOf(last) });
-		if (last?.role === "user" && textOf(last as never).startsWith("[reminder"))
+		if (last?.role === "user" && textOf(last as never).startsWith("[routine"))
 			return fauxAssistantMessage(`Woke: ${textOf(last as never)}`);
 		const next = script[i++] ?? fauxAssistantMessage("(end of script)");
 		return typeof next === "function" ? next(context, ...rest) : next;
@@ -80,7 +80,7 @@ async function wakeNotes(harness: Harness): Promise<string[]> {
 	return messages
 		.filter((m) => m.role === "user")
 		.map((m) => textOf(m as never))
-		.filter((text) => text.startsWith("[reminder"));
+		.filter((text) => text.startsWith("[routine"));
 }
 
 const sections = (messages: readonly Message[]) =>
@@ -90,23 +90,23 @@ test("T-remind-ops: add, list and cancel; wrong input is an error for the model;
 	const { dir, port } = await room();
 	const results: Result[] = [];
 	let prompt = "";
-	const firstId = () => /Reminder (r\d+)/.exec(results[0]?.text ?? "")?.[1] ?? "none";
+	const firstId = () => /Routine (r\d+)/.exec(results[0]?.text ?? "")?.[1] ?? "none";
 	const faux = newFaux();
 	faux.setResponses(
 		agentSteps(
 			[
 				(context) => {
 					prompt = sections(context.messages);
-					return toolCall("remind", { op: "add", text: "call mom", at: "2026-10-15T09:00", every: "daily" });
+					return toolCall("routine", { op: "add", text: "call mom", at: "2026-10-15T09:00", every: "daily" });
 				},
-				toolCall("remind", { op: "add", text: "x" }),
-				toolCall("remind", { op: "add", text: "y", at: "2026-10-14T11:00" }),
-				toolCall("remind", { op: "add", text: "in an hour", in: 60 }),
-				toolCall("remind", { op: "add", text: "z", in: 5, every: "hourly" }),
-				toolCall("remind", { op: "list" }),
-				() => toolCall("remind", { op: "cancel", id: firstId() }),
-				toolCall("remind", { op: "cancel", id: "__proto__" }),
-				toolCall("remind", { op: "list" }),
+				toolCall("routine", { op: "add", text: "x" }),
+				toolCall("routine", { op: "add", text: "y", at: "2026-10-14T11:00" }),
+				toolCall("routine", { op: "add", text: "in an hour", in: 60 }),
+				toolCall("routine", { op: "add", text: "z", in: 5, every: "hourly" }),
+				toolCall("routine", { op: "list" }),
+				() => toolCall("routine", { op: "cancel", id: firstId() }),
+				toolCall("routine", { op: "cancel", id: "__proto__" }),
+				toolCall("routine", { op: "list" }),
 				fauxAssistantMessage("done"),
 			],
 			results,
@@ -117,15 +117,15 @@ test("T-remind-ops: add, list and cancel; wrong input is an error for the model;
 	await t.agent.channel.handleUpdate(textUpdate(CHAT, 1, "remind me"));
 	await waitFor(() => port.textsIn(CHAT).includes("done"), { what: "done" });
 	const id = firstId();
-	const later = /Reminder (r\d+)/.exec(results[3]?.text ?? "")?.[1];
-	assert.match(results[0]?.text ?? "", /^Reminder r\d+: Thu 2026-10-15 09:00 \(Asia\/Karachi\), then daily\.$/);
+	const later = /Routine (r\d+)/.exec(results[3]?.text ?? "")?.[1];
+	assert.match(results[0]?.text ?? "", /^Routine r\d+: Thu 2026-10-15 09:00 \(Asia\/Karachi\), then daily\.$/);
 	assert.deepEqual(
 		results.map((r) => r.error),
 		[false, true, true, false, true, false, false, true, false],
 	);
 	assert.match(results[1]?.text ?? "", /add needs exactly one of at or in/);
 	assert.match(results[2]?.text ?? "", /Wed 2026-10-14 11:00 is in the past; now is Wed 2026-10-14 12:02/);
-	assert.equal(results[3]?.text, `Reminder ${later}: Wed 2026-10-14 13:02 (Asia/Karachi).`);
+	assert.equal(results[3]?.text, `Routine ${later}: Wed 2026-10-14 13:02 (Asia/Karachi).`);
 	assert.match(results[4]?.text ?? "", /every must be daily, weekdays, weekly or a number of minutes/);
 	assert.equal(
 		results[5]?.text,
@@ -133,7 +133,7 @@ test("T-remind-ops: add, list and cancel; wrong input is an error for the model;
 			`${id}  Thu 2026-10-15 09:00, then daily  call mom`,
 	);
 	assert.equal(results[6]?.text, `Cancelled ${id}: call mom`);
-	assert.match(results[7]?.text ?? "", /no reminder "__proto__"; see op list/);
+	assert.match(results[7]?.text ?? "", /no routine "__proto__"; see op list/);
 	assert.equal(
 		results[8]?.text,
 		`Now: Wed 2026-10-14 12:02 (Asia/Karachi)\n${later}  Wed 2026-10-14 13:02  in an hour`,
@@ -142,8 +142,8 @@ test("T-remind-ops: add, list and cancel; wrong input is an error for the model;
 	const doc = await t.agent.harness.snapshot(Reminders, await conversationId(t.agent.harness), BG);
 	assert.deepEqual(Object.keys(doc?.items ?? {}), [later]);
 	assert.equal(doc?.items[later ?? ""]?.next, T0 + 60 * 60_000);
-	assert.match(prompt, /<reminders>\nToday is Wed 2026-10-14, time zone Asia\/Karachi\.\n/);
-	const body = /<reminders>\n([\s\S]*?)\n<\/reminders>/.exec(prompt)?.[1] ?? "";
+	assert.match(prompt, /<routines>\nToday is Wed 2026-10-14, time zone Asia\/Karachi\.\n/);
+	const body = /<routines>\n([\s\S]*?)\n<\/routines>/.exec(prompt)?.[1] ?? "";
 	assert.ok(body.split("\n").length <= 6, body);
 });
 
@@ -155,7 +155,7 @@ test("T-remind-due: a due reminder wakes the agent once, survives /new, answers 
 	const faux = newFaux();
 	faux.setResponses(
 		agentSteps([
-			toolCall("remind", { op: "add", text: "stretch", at: "2026-10-14T12:03" }),
+			toolCall("routine", { op: "add", text: "stretch", at: "2026-10-14T12:03" }),
 			fauxAssistantMessage("Set."),
 		]),
 	);
@@ -169,7 +169,7 @@ test("T-remind-due: a due reminder wakes the agent once, survives /new, answers 
 		what: "wake answer",
 		timeoutMs: 15_000,
 	});
-	assert.match(woke.text, /^Woke: \[reminder r\d+, set Wed 2026-10-14 12:02\] stretch$/);
+	assert.match(woke.text, /^Woke: \[routine r\d+, set Wed 2026-10-14 12:02\] stretch$/);
 	assert.equal(woke.replyTo, undefined, "a wake replies to no message");
 	const harness = t.agent.harness;
 	const conversation = await conversationId(harness);
@@ -180,7 +180,7 @@ test("T-remind-due: a due reminder wakes the agent once, survives /new, answers 
 	);
 
 	// A second task for the same reminder and due time (a double timer) finds the wake already admitted.
-	const id = /reminder (r\d+)/.exec(woke.text)?.[1] ?? "";
+	const id = /routine (r\d+)/.exec(woke.text)?.[1] ?? "";
 	const due = Date.UTC(2026, 9, 14, 7, 3);
 	await harness.commit(async (tx) => {
 		const entry = { text: "stretch", next: due, wall: "12:03", tz: TZ, setAt: startAt };
@@ -199,8 +199,8 @@ test("T-remind-missed: reminders missed while down fire once, late; a daily one 
 	const faux = newFaux();
 	faux.setResponses(
 		agentSteps([
-			toolCall("remind", { op: "add", text: "lunch", at: "2026-10-14T13:00" }),
-			toolCall("remind", { op: "add", text: "standup", at: "2026-10-15T09:30", every: "daily" }),
+			toolCall("routine", { op: "add", text: "lunch", at: "2026-10-14T13:00" }),
+			toolCall("routine", { op: "add", text: "standup", at: "2026-10-15T09:30", every: "daily" }),
 			fauxAssistantMessage("Both set."),
 		]),
 	);
@@ -218,11 +218,11 @@ test("T-remind-missed: reminders missed while down fire once, late; a daily one 
 	const notes = (await wakeNotes(t2.agent.harness)).sort();
 	assert.match(
 		notes[0] ?? "",
-		/^\[reminder r\d+, set Wed 2026-10-14 12:02, was due Wed 2026-10-14 13:00, late: the service was down\] lunch$/,
+		/^\[routine r\d+, set Wed 2026-10-14 12:02, was due Wed 2026-10-14 13:00, late: the service was down\] lunch$/,
 	);
 	assert.match(
 		notes[1] ?? "",
-		/^\[reminder r\d+, set Wed 2026-10-14 12:02, was due Thu 2026-10-15 09:30, late: the service was down\] standup$/,
+		/^\[routine r\d+, set Wed 2026-10-14 12:02, was due Thu 2026-10-15 09:30, late: the service was down\] standup$/,
 	);
 	const conversation = await conversationId(t2.agent.harness);
 	const items = Object.values((await t2.agent.harness.snapshot(Reminders, conversation, BG))?.items ?? {});
@@ -253,7 +253,7 @@ test("T-remind-plugin-off: a pending reminder with the plugin removed: the daemo
 	const faux = newFaux();
 	faux.setResponses(
 		agentSteps([
-			toolCall("remind", { op: "add", text: "lunch", at: "2026-10-14T13:00" }),
+			toolCall("routine", { op: "add", text: "lunch", at: "2026-10-14T13:00" }),
 			fauxAssistantMessage("Set."),
 		]),
 	);
@@ -287,7 +287,7 @@ test("T-remind-revoked: a reminder of a user taken off the allow-list is dropped
 	const faux = newFaux();
 	faux.setResponses(
 		agentSteps([
-			toolCall("remind", { op: "add", text: "standup", at: "2026-10-14T13:00", every: "daily" }),
+			toolCall("routine", { op: "add", text: "standup", at: "2026-10-14T13:00", every: "daily" }),
 			fauxAssistantMessage("Set."),
 		]),
 	);
@@ -315,11 +315,11 @@ test("T-remind-revoked: a reminder of a user taken off the allow-list is dropped
 test("T-remind-cancel-ends: cancel ends the sleeping task at once, so add and cancel cannot pile up live tasks", async () => {
 	const { dir, port } = await room();
 	const results: Result[] = [];
-	const lastId = () => /Reminder (r\d+)/.exec(results.at(-1)?.text ?? "")?.[1] ?? "none";
+	const lastId = () => /Routine (r\d+)/.exec(results.at(-1)?.text ?? "")?.[1] ?? "none";
 	const script: FauxResponseStep[] = [];
 	for (let i = 0; i < 3; i++)
-		script.push(toolCall("remind", { op: "add", text: `far ${i}`, at: "2027-10-01T09:00" }), () =>
-			toolCall("remind", { op: "cancel", id: lastId() }),
+		script.push(toolCall("routine", { op: "add", text: `far ${i}`, at: "2027-10-01T09:00" }), () =>
+			toolCall("routine", { op: "cancel", id: lastId() }),
 		);
 	const faux = newFaux();
 	faux.setResponses(agentSteps([...script, fauxAssistantMessage("done")], results));
@@ -329,7 +329,7 @@ test("T-remind-cancel-ends: cancel ends the sleeping task at once, so add and ca
 	await waitFor(() => port.textsIn(CHAT).includes("done"), { what: "done" });
 	assert.deepEqual(
 		results.map((r) => r.text.split(":")[0]?.split(" ")[0]),
-		["Reminder", "Cancelled", "Reminder", "Cancelled", "Reminder", "Cancelled"],
+		["Routine", "Cancelled", "Routine", "Cancelled", "Routine", "Cancelled"],
 	);
 	const harness = t.agent.harness;
 	await waitFor(async () => (await remindTasks(harness)).every((task) => task.state.status === "terminal"), {

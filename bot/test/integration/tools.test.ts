@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
@@ -146,6 +146,26 @@ test("T-send-file-limits: missing, directory and oversized files are tool errors
 	const photo = port.created(CHAT).find((m) => m.kind === "photo");
 	assert.equal(photo?.caption, "the picture");
 	assert.equal(port.created(CHAT).filter((m) => m.kind === "document").length, 1);
+});
+
+test("telegram_send_file: the bot's own files cannot be sent, by path or through a link", async () => {
+	const seen: string[] = [];
+	const step = (next: ReturnType<typeof toolCall>) => observe((messages) => seen.push(inspect(messages).text), next);
+	const faux = newFaux();
+	const { t, port, work } = await setup(faux);
+	const own = join(work, "..", "data", "own.json");
+	await writeFile(own, "secret");
+	await symlink(own, join(work, "innocent.txt"));
+	faux.setResponses([
+		toolCall("telegram_send_file", { path: own }),
+		step(toolCall("telegram_send_file", { path: "innocent.txt" })),
+		observe((messages) => seen.push(inspect(messages).text), fauxAssistantMessage("tried")),
+	]);
+	await t.agent.channel.handleUpdate(textUpdate(CHAT, 1, "send"));
+	await waitFor(() => port.textsIn(CHAT).includes("tried"));
+	assert.equal(seen.length, 2);
+	for (const text of seen) assert.match(text, /outside the workspace/);
+	assert.equal(port.created(CHAT).filter((m) => m.kind !== "text").length, 0);
 });
 
 test("T-bash-env: the agent's shell sees neither secrets nor the service environment", async () => {

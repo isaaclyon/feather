@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createInstructionsReader } from "../../src/agent/prompt.ts";
@@ -20,6 +20,19 @@ test("project instructions: stable 'none' when missing, re-read when the file ch
 		assert.match(await read(), /\[truncated: file is larger than 64 KB\]/);
 		await rm(path);
 		assert.match(await read(), /\nnone\n/);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("project instructions: a link to a file outside the workspace is not followed", async () => {
+	const { dir, cleanup } = await tempDir();
+	try {
+		const path = join(dir, "work", "AGENTS.md");
+		await mkdir(join(dir, "work"));
+		await writeFile(join(dir, "auth.json"), "secret");
+		await symlink(join(dir, "auth.json"), path);
+		assert.match(await createInstructionsReader(path)(), /\nnone\n/);
 	} finally {
 		await cleanup();
 	}

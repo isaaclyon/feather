@@ -24,7 +24,7 @@ test("indicator settings: neutral defaults, overrides from the environment, bad 
 	const defaults = indicatorSettings({});
 	assert.deepEqual(defaults.problems, []);
 	assert.equal(defaults.settings.label, "⚙ background: {kind}");
-	assert.equal(backgroundLabel("remind:7", defaults.settings), "⚙ background: reminder");
+	assert.equal(backgroundLabel("remind:7", defaults.settings), "⚙ background: routine");
 	assert.equal(backgroundLabel("other:1", defaults.settings), "⚙ background: background task");
 	const custom = indicatorSettings({
 		PI_INDICATOR_BACKGROUND: "off",
@@ -51,8 +51,8 @@ test("indicator settings: neutral defaults, overrides from the environment, bad 
 
 test("preview render: a background label above the body and a compaction line below", () => {
 	assert.equal(
-		renderPreview({ text: "", hint: "bash: ls", label: "⚙ background: reminder", compacting: "🗜 compacting memory" }),
-		"⚙ background: reminder\n\n\n\n⚙ bash: ls\n\n🗜 compacting memory".trim(),
+		renderPreview({ text: "", hint: "bash: ls", label: "⚙ background: routine", compacting: "🗜 compacting memory" }),
+		"⚙ background: routine\n\n\n\n⚙ bash: ls\n\n🗜 compacting memory".trim(),
 	);
 	assert.equal(renderPreview({ text: "abc", hint: undefined, compacting: "" }), "abc");
 });

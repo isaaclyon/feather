@@ -15,6 +15,8 @@ import { FileCredentialStore } from "../auth/credential-store.ts";
 import { createTelegramChannel, type TelegramChannel } from "../channel/create.ts";
 import { ChannelHookSet } from "../channel/hooks.ts";
 import type { Config } from "../config/schema.ts";
+import { createJobsExtension, ownerZone } from "../jobs/index.ts";
+import { jobRunner } from "../jobs/run.ts";
 import { type LaneBot, prepareLaneBot } from "../lanes/bot.ts";
 import { prepareLanes } from "../lanes/extension.ts";
 import type { Lanes } from "../lanes/lanes.ts";
@@ -32,6 +34,7 @@ import { textsProblems } from "../runtime/texts.ts";
 import type { TelegramPort } from "../telegram/port.ts";
 import { createEmptyAnswerExtension } from "./empty-answer.ts";
 import { createMainModelFallbackExtension, mainCandidates, selectAvailableModel } from "./fallback.ts";
+import { createMemoryExtension } from "./memory.ts";
 import { createAgentModels, resolveModel, StartupError } from "./models.ts";
 import { createPromptExtension } from "./prompt.ts";
 import { loadProvider } from "./providers.ts";
@@ -144,7 +147,18 @@ export async function openAgent(config: Config, deps: OpenAgentDeps = {}): Promi
 	// Scripts over the tools below and the plugins' tools. Core, not a plugin: it brings a durable task.
 	const scripts = new CodemodeSandbox({ memoryLimitBytes: SCRIPT_MEMORY_BYTES });
 	registry.install(createCodemodeExtension({ sandbox: scripts, models: false }));
+	registry.install(createMemoryExtension(config.workdir));
 	registry.install(channel.extension);
+	registry.install(
+		createJobsExtension({
+			allowed: new Set(config.allowedUserIds),
+			run: jobRunner(() => executionEnv(sandbox, config.workdir), shellEnvFor(sandbox, env, deps)),
+			port: () => channel.port,
+			harness: () => harness,
+			now,
+			tz: ownerZone(env),
+		}),
+	);
 	const startLanes = prepareLanes(env, registry, { piWorkdir: config.workdir, log, activity: laneBot.activity });
 	registry.install(defineExtension({ name: "lane-bot", tasks: [laneBot.task, laneBot.activity.task] }));
 	registry.install(createMainModelFallbackExtension(config, models, () => harness));
