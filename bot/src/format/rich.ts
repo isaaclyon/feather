@@ -7,7 +7,7 @@ export type RichLimits = typeof RICH_LIMITS;
 export const THINKING = "<tg-thinking>Thinking…</tg-thinking>";
 const DATA_MAX_BYTES = 64;
 const BLOCK_TAG = /<(\/?)(details|tg-button-row|tg-collage|tg-slideshow)\b/gi;
-const BUTTON = /<tg-button(?=[\s>])([^>]*)>([\s\S]*?)<\/tg-button>/gi;
+export const BUTTON = /<tg-button(?=[\s>])([^>]*)>([\s\S]*?)<\/tg-button>/gi;
 const DATA_ATTR = /(\sdata=")([^"]*)(")/i;
 const CALLBACK = /\stype="callback_data"/i;
 const ROW = /<tg-button-row\b[^>]*>[\s\S]*?<\/tg-button-row>/gi;
@@ -231,10 +231,19 @@ function disableChoices(text: string, data: string): string {
 	});
 }
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+/** The named entities Telegram supports in rich messages; numeric ones are all supported. */
+const ENTITIES: Record<string, string> = {
+	...{ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", hellip: "…", mdash: "—", ndash: "–" },
+	...{ lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”" },
+};
 
-function decodeEntities(text: string): string {
-	return text.replace(/&(#39|[a-z]+);/gi, (entity, name: string) => ENTITIES[name.toLowerCase()] ?? entity);
+export function decodeEntities(text: string): string {
+	return text.replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z]+));/gi, (entity, decimal, hex, name) => {
+		if (name !== undefined) return ENTITIES[name.toLowerCase()] ?? entity;
+		const code = decimal === undefined ? Number.parseInt(hex, 16) : Number(decimal);
+		const valid = code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff);
+		return valid ? String.fromCodePoint(code) : entity;
+	});
 }
 
 /** A streaming frame as draft Markdown: buttons as labels, a trailing unfinished tag cut, `THINKING` when empty. */

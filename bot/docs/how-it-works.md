@@ -36,8 +36,10 @@ not start a turn or decide an approval. Topic lifecycle events are not prompts. 
   headings, tables, task lists and `<details>` folds. Long answers are split at blank lines within 30,000 characters
   and about 400 blocks per message. If Telegram refuses a rich message, that part and the rest go out as Telegram
   HTML (split at 4096 characters, plain text if the HTML is refused too). `TELEGRAM_RICH=never` keeps HTML only.
-- **Buttons.** The model ends a question with `<tg-button type="callback_data" data="…">` buttons. Data longer than
-  64 bytes is cut on a character boundary (with `#2`, `#3` when two cuts collide). A tap from an allowed user is
+- **Buttons.** The model ends a question with `<tg-button type="callback_data" data="…">` buttons. A `<tg-button-row>`,
+  or a line of nothing but buttons, is sent as a row of the inline keyboard under the message; buttons in a sentence,
+  a table, a fold or code stay in the text. Several questions with their own buttons go out as one message each.
+  Data longer than 64 bytes is cut on a character boundary (with `#2`, `#3` when two cuts collide). A tap from an allowed user is
   answered at once and becomes the user's next message: the button's data plus a line naming the message it was
   under. It is admitted once per tap, so a redelivered tap is not submitted twice. The pressed button is then marked
   ✅ and the other choices of its `<tg-button-row>` are disabled; other rows of the message stay answerable (a button
