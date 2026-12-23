@@ -1,7 +1,8 @@
 name: feather
 
 services:
-  # The assistant: Pi Durable, Telegram, Claude login and 1Password. No agent command ever runs in here.
+  # The assistant: Pi Durable, Telegram, Claude login and 1Password. No agent command ever runs in here;
+  # code mode scripts do, in a QuickJS VM that reaches nothing but the agent's tools.
   bot:
     image: feather-bot
     build: ./bot

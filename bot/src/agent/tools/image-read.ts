@@ -93,7 +93,8 @@ async function inspectImage(path: string, api: ToolExecutionApi, context: Contex
 	const { width, height, mime } = check.probe;
 	const size = `${width ?? "?"}x${height ?? "?"}, ${megabytes(info.value.size)} MB`;
 	const details: ImageDetails = { imagePath: canonical.value, mime };
-	return { output: [text(`Image ${canonical.value} (${size}) is attached for viewing.`)], details };
+	const output = [text(`Image ${canonical.value} (${size}) is attached for viewing.`)];
+	return { output, structuredOutput: scriptNote(canonical.value), details };
 }
 
 /**
@@ -118,8 +119,14 @@ async function oversized(
 		output: [
 			text(`Image ${path} (${from}) is larger than the model takes; a fitted copy is attached for viewing.${notes}`),
 		],
+		structuredOutput: scriptNote(path),
 		details,
 	};
+}
+
+/** What a code mode script gets: the picture is attached only to a `read` the model calls itself. */
+function scriptNote(path: string): string {
+	return `${path} is an image. To look at it, call read directly, outside a script.`;
 }
 
 async function fitFile(path: string, mime: string, limits: ImageLimits, fitter: ImageFitter) {

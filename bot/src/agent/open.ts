@@ -3,7 +3,9 @@ import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import type { AuthContext, MutableModels } from "@earendil-works/pi-ai";
+import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { type ConversationId, createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
+import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
@@ -68,6 +70,9 @@ export type OpenAgentDeps = {
 };
 
 export const DATABASE_FILE = "durable.sqlite";
+
+/** Heap of one code mode script; its tool calls run outside it. */
+const SCRIPT_MEMORY_BYTES = 256 * 1024 * 1024;
 
 /**
  * Open the agent: models and auth check, the Telegram channel, the registry (workspace tools, prompt, empty-answer
@@ -136,6 +141,9 @@ export async function openAgent(config: Config, deps: OpenAgentDeps = {}): Promi
 		}),
 	);
 	registry.install(createEmptyAnswerExtension());
+	// Scripts over the tools below and the plugins' tools. Core, not a plugin: it brings a durable task.
+	const scripts = new CodemodeSandbox({ memoryLimitBytes: SCRIPT_MEMORY_BYTES });
+	registry.install(createCodemodeExtension({ sandbox: scripts, models: false }));
 	registry.install(channel.extension);
 	const startLanes = prepareLanes(env, registry, { piWorkdir: config.workdir, log, activity: laneBot.activity });
 	registry.install(defineExtension({ name: "lane-bot", tasks: [laneBot.task, laneBot.activity.task] }));
@@ -169,6 +177,7 @@ export async function openAgent(config: Config, deps: OpenAgentDeps = {}): Promi
 		usage?.close();
 		usage = undefined;
 		await plugins.close();
+		await scripts.close();
 		await sandbox?.close();
 		throw error;
 	};
@@ -190,6 +199,7 @@ export async function openAgent(config: Config, deps: OpenAgentDeps = {}): Promi
 	void harness.closed.then(() => {
 		usage?.close();
 		usage = undefined;
+		void scripts.close();
 		void sandbox?.close();
 	});
 	notifyHarnessReady(harnessReady.splice(0), harness, log);

@@ -110,6 +110,24 @@ try {
 		]);
 		assert.match(run.text, /\[secret\] 14/);
 	});
+	await step("scripts its tools in code mode, across all containers", async () => {
+		const [result] = await script([
+			["codemode", { code: `
+				await tools.write({ path: "/workspace/notes/b.txt", content: "from a script" });
+				const [who, page] = await Promise.all([
+					tools.bash({ command: "whoami; cat notes/b.txt" }),
+					tools.browser({ args: ["get", "title"] }),
+				]);
+				const vault = await tools.vault_run({ command: "echo got $PASS", secrets: [{ name: "PASS", reference: "op://Assistant/Site/password" }] });
+				console.log(who.output, page, vault);
+			` }],
+		]);
+		assert.ok(!result.error, result.text);
+		assert.match(result.text, /agent\\nfrom a script/);
+		assert.match(result.text, /Site/);
+		assert.match(result.text, /got /);
+		assert.doesNotMatch(result.text, /hunter2/);
+	});
 	await step("stays signed in when the browser is rebuilt, and reconnects to it", async () => {
 		compose("up", "-d", "--wait", "--force-recreate", "--no-deps", "browser");
 		const [, page] = await script([

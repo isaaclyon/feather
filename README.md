@@ -3,7 +3,7 @@
 My personal, self-improving assistant on Telegram. It runs on my own hardware in Docker, on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) with Claude.
 
 - **Improves with use.** It writes what it learns about me to Markdown notes, corrects old ones, and can write its own skills in `workspace/skills/`.
-- **Does real work.** It runs code in a Linux sandbox with internet access.
+- **Does real work.** It runs code in a Linux sandbox with internet access, and can script its own tools (code mode) for longer jobs.
 - **Uses the web as a person would.** It has a real Chrome that stays signed in, and I can watch or take over from my phone.
 - **Handles credentials carefully.** It can use logins from one 1Password vault without the model seeing the values.
 - **Keeps going.** Reminders and unfinished work survive restarts.
@@ -17,7 +17,7 @@ This is a personal project, shared as it is. Fork it if it is useful to you.
 
 | Container | What it does |
 |---|---|
-| `bot` | The assistant: conversations, Claude login, 1Password. Runs no agent commands. |
+| `bot` | The assistant: conversations, Claude login, 1Password. Runs no agent commands; code mode scripts run in an isolated VM here and can only call the agent's tools. |
 | `sandbox` | Linux with internet access, where the agent's commands run. |
 | `browser` | A real Chrome with a permanent profile, viewable from your own browser. |
 
