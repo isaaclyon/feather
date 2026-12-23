@@ -41,20 +41,27 @@ You need Docker, a Telegram account and a Claude login. To commit changes, also 
 
 **Browser.** Open the link the bot sends, or `http://localhost:6080/vnc.html` with the `BROWSER_VNC_PASSWORD` from `.env`. Sign in to sites there once; the logins stay.
 
-## On the mini PC
+## On a server
 
-The same steps work on x86-64 and arm64 Linux with Docker. For access over Tailscale:
+`just deploy` sends this checkout to a Linux server over SSH, builds it there and restarts what changed. The server keeps its own `.env`, workspace and data. It needs Docker with buildx, rsync, nftables, [gVisor](https://gvisor.dev) (`runsc` and its containerd shim) and an SSH user with passwordless sudo.
 
-```sh
-sudo tailscale up --ssh        # you and trusted agents can SSH in, as your tailnet policy allows
-tailscale serve --bg 6080      # the browser view, on your tailnet only
-```
+`deploy/` assumes other services share the server. The sandbox runs under gVisor, memory and CPU are capped, and a firewall lets the containers reach only each other and the public internet. Disk use is not capped.
 
-Then set `BROWSER_VIEW_URL=https://<machine>.<tailnet>.ts.net` in `.env` and run `docker compose up -d`.
+First time:
+
+1. On the server, create `/srv/feather`, owned by your SSH user with mode 700, and `/srv/feather/workspace`, owned by user id 1000.
+2. Put a `.env` there with the settings from above, plus `COMPOSE_FILE=compose.yml:deploy/compose.server.yml`.
+3. In `.env` on your own machine, set `FEATHER_HOST` to the server's SSH name.
+4. Run `just deploy`. If the server has no Claude login yet, it reports that the bot did not start: sign in there with `sudo docker compose run --rm bot login anthropic`, then deploy again.
+5. For the browser view over Tailscale, run `sudo tailscale serve --bg --https=8443 http://127.0.0.1:6080` on the server and set `BROWSER_VIEW_URL=https://<machine>.<tailnet>.ts.net:8443` in its `.env`.
+
+Then `just logs`, `just status` and `just shell`. Never run two copies with the same bot token.
 
 Anyone who can edit this directory or run Docker can reach the bot's credentials.
 
 ## Everyday commands
+
+When it runs on this machine:
 
 ```sh
 docker compose logs -f bot           # what it is doing

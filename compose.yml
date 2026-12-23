@@ -63,8 +63,8 @@ services:
     networks: [web]
     ports:
       - "127.0.0.1:${BROWSER_PORT:-6080}:6080"
-    # Lets Chrome build its own sandbox, which Docker's default filter forbids.
-    security_opt: ["seccomp=unconfined"]
+    # Docker's default filter, plus the calls Chrome needs to build its own sandbox.
+    security_opt: ["seccomp=./browser/seccomp.json"]
     shm_size: 1gb
     volumes:
       - browser-profile:/profile

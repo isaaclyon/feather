@@ -6,6 +6,8 @@
 - The agent can put links in the workspace. Read files from there in the bot only with `src/runtime/inside.ts`.
 - Pi packages are pinned to 1.11.0 and patched at install by `scripts/patch-pi-durable.mjs`, which refuses other versions. Upgrade them only together with upstream.
 - After a change: in `bot/`, run `npx tsc --noEmit`, `npx biome check .` and `npm test`; then `node test/run.mjs` at the top.
-- Deploy with `docker compose up -d --build`. Never run `docker compose down -v` on the real project: it deletes the logins and conversations.
+- The live bot runs on a server that other people's services share. Deploy with `just deploy` and do not start the local copy: two copies fight over the bot token. On the server, touch nothing outside `/srv/feather`, and never restart Docker or change its settings. `deploy/compose.server.yml` has the limits, `deploy/firewall.nft` the network rules (bridge names must match).
+- The sandbox runs under gVisor there, where setuid does not work; `sandbox/start.sh` provides `sudo` another way.
+- To run it locally instead: `docker compose up -d --build`. Never run `docker compose down -v` on the real project: it deletes the logins and conversations.
 - `.env` and the `bot-data` and `browser-profile` volumes hold credentials. Do not print or copy them.
 - The repository is public. `.githooks/pre-commit` runs gitleaks on staged changes (`scripts/setup.sh` turns it on) and GitHub Actions scans the history. Never bypass it with `--no-verify`. Mark a made-up value with `gitleaks:allow`, or list it in `.gitleaksignore`.

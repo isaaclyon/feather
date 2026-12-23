@@ -1,0 +1,27 @@
+#!/usr/sbin/nft -f
+# Feather's containers reach each other and the public internet. Not the server itself, its other containers, the
+# tailnet or private networks. A table of its own, so Docker and ufw never rewrite it.
+table inet feather
+delete table inet feather
+table inet feather {
+	set private4 {
+		type ipv4_addr; flags interval
+		elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 }
+	}
+	chain to_server {
+		type filter hook input priority filter - 10; policy accept;
+		iifname != { "feather-code", "feather-web", "feather-build" } accept
+		ct state established,related accept
+		drop
+	}
+	chain through_server {
+		type filter hook forward priority filter - 10; policy accept;
+		iifname != { "feather-code", "feather-web", "feather-build" } accept
+		iifname "feather-code" oifname "feather-code" accept
+		iifname "feather-web" oifname "feather-web" accept
+		ct state established,related accept
+		ip daddr @private4 drop
+		oifname { "tailscale0", "docker0", "br-*" } drop
+		meta nfproto ipv6 drop
+	}
+}

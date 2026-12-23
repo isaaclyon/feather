@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep Feather's containers off this server and its private networks
+Before=docker.service
+After=ufw.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f /etc/feather-firewall.nft
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,40 @@
+# Laid over compose.yml on a server shared with other services (COMPOSE_FILE in its .env).
+# Feather cannot use up the machine, and deploy/firewall.nft matches the bridge names below.
+x-logs: &logs { driver: json-file, options: { max-size: 20m, max-file: "3" } }
+# Public resolvers: the server's own are on its private network, which the firewall blocks.
+x-dns: &dns [1.1.1.1, 9.9.9.9]
+
+services:
+  bot:
+    dns: *dns
+    logging: *logs
+    mem_limit: 2g
+    cpus: 2
+    cpu_shares: 256
+    pids_limit: 512
+  sandbox:
+    # gVisor: the agent's commands do not reach the server's kernel directly.
+    runtime: io.containerd.runsc.v1
+    logging: *logs
+    mem_limit: 4g
+    cpus: 3
+    cpu_shares: 256
+    pids_limit: 2048
+    volumes:
+      # Docker's built-in resolver does not work under gVisor.
+      - ./deploy/resolv.conf:/etc/resolv.conf:ro
+  browser:
+    dns: *dns
+    logging: *logs
+    mem_limit: 4g
+    cpus: 3
+    cpu_shares: 256
+    pids_limit: 2048
+
+networks:
+  code:
+    driver_opts: { com.docker.network.bridge.name: feather-code }
+    ipam: { config: [{ subnet: 10.213.1.0/24 }] }
+  web:
+    driver_opts: { com.docker.network.bridge.name: feather-web }
+    ipam: { config: [{ subnet: 10.213.2.0/24 }] }
