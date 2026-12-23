@@ -20,6 +20,7 @@ import { errorSummary } from "../runtime/log.ts";
 import { DownloadError, downloadToFile, downloadToMemory } from "../telegram/download.ts";
 import { checkAccess } from "./access.ts";
 import { classifyMessage, isTopicServiceOnly, routable, topicId } from "./classify.ts";
+import { noteArrival, runClear } from "./commands/clear.ts";
 import { runCompact } from "./commands/compact.ts";
 import { runModel, runThinking } from "./commands/model.ts";
 import { runNew } from "./commands/new.ts";
@@ -79,6 +80,7 @@ async function route(rt: ChannelRuntime, update: Update): Promise<void> {
 	if (stopped !== undefined) return stopFromDraft(rt, access.chatId, stopped, update.update_id);
 	const message = update.message;
 	if (!routable(message) || isTopicServiceOnly(message)) return;
+	noteArrival(rt, message.chat.id, message.message_id);
 	const scope = await scopeFor(rt, message, update.update_id);
 	const reason = await knownAs(rt.harness, scope.conversation, scope.key, update.update_id, BG);
 	if (reason !== undefined) return logDuplicate(scope, reason);
@@ -144,6 +146,8 @@ async function runCommand(scope: MessageScope, input: MessageInput, name: string
 			return runThinking(scope, args);
 		case "new":
 			return detach(scope, "new", () => runNew(scope));
+		case "clear":
+			return detach(scope, "clear", () => runClear(scope));
 		case "stop":
 			return detach(scope, "stop", () => runStop(scope, args));
 		case "compact":

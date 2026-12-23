@@ -14,7 +14,7 @@ My personal, self-improving assistant on Telegram. It runs on my own hardware in
 - **Connects to [remote MCP servers](docs/mcp-login.md).** One Google sign-in gives access to Gmail and Calendar. Known reads run freely. Other Google tools are either blocked or require a tap on the exact call.
 - **Asks first.** The bot enforces approvals for MCP tools outside the read list. For other routes, including the browser and shell, asking before it spends money, messages people, publishes or deletes is still only an instruction.
 
-In Telegram: `/model`, `/thinking`, `/new`, `/stop`, `/compact`, `/status`, `/help`.
+In Telegram: `/model`, `/thinking`, `/new`, `/clear`, `/stop`, `/compact`, `/status`, `/help`.
 
 This is a personal project, shared as it is. Fork it if it is useful to you.
 

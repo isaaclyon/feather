@@ -47,6 +47,10 @@ export function createGrammyPort(options: GrammyPortOptions): TelegramPort {
 				const { content, extra } = o.rich === true ? richEdit(text) : textEdit(text, o);
 				await pick(o).editMessageText(chatId, messageId, content, extra, grammySignal(signal));
 			}),
+		deleteMessages: (chatId, messageIds, signal) =>
+			guard("deleteMessages", async () => {
+				await api.deleteMessages(chatId, [...messageIds], grammySignal(signal));
+			}),
 		sendDraft: (chatId, draftId, markdown, signal, threadId) =>
 			guard("sendRichMessageDraft", async () => {
 				await fast.sendRichMessageDraft(

@@ -97,6 +97,11 @@ export class FakeTelegram implements TelegramPort {
 		message.rich = options.rich === true;
 	}
 
+	async deleteMessages(chatId: number, messageIds: readonly number[], signal?: AbortSignal): Promise<void> {
+		await this.#enter({ method: "deleteMessages", chatId, text: messageIds.join(",") }, signal);
+		for (const id of messageIds) if (this.messages.get(id)?.chatId === chatId) this.messages.delete(id);
+	}
+
 	async sendDraft(
 		chatId: number,
 		draftId: number,

@@ -21,6 +21,7 @@ import { splitQuestions } from "../telegram/keyboard.ts";
 import type { TelegramPort } from "../telegram/port.ts";
 import { checkAnswer, quietAnswer } from "./answer-check.ts";
 import { finalReplyText } from "./final-text.ts";
+import { isHalted, reportSent } from "./halt.ts";
 import { stallsQueue, unansweredText } from "./outcome.ts";
 import { withPlainFallback } from "./preview.ts";
 import { finishSteps } from "./steps.ts";
@@ -83,12 +84,13 @@ export async function sendPhase(task: Task, runtime: Runtime, context: Context, 
 	);
 	if (state === undefined) return;
 	let chunks = await renderOutcome(job, state);
-	while (state.sent < chunks.length) {
+	while (state.sent < chunks.length && !isHalted(task.id)) {
 		const next = await deliverChunk(job, state.sent, chunks[state.sent] as Chunk, state);
 		if (next === undefined) return;
 		if (next.htmlFrom !== state.htmlFrom) chunks = await renderOutcome(job, next);
 		state = next;
 	}
+	reportSent(task.id, state.messageIds);
 	await finish(job, state);
 }
 

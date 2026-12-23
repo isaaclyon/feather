@@ -34,6 +34,8 @@ export interface TelegramPort {
 		options: SendOptions,
 		signal?: AbortSignal,
 	): Promise<void>;
+	/** Delete up to 100 messages; ids that do not exist are skipped. Telegram refuses messages older than 48 hours. */
+	deleteMessages(chatId: number, messageIds: readonly number[], signal?: AbortSignal): Promise<void>;
 	/** Show or update the ephemeral rich draft `draftId` (private chats), with a stop button. */
 	sendDraft(chatId: number, draftId: number, markdown: string, signal?: AbortSignal, threadId?: number): Promise<void>;
 	/** Stop the loading state of a tapped inline button. */
