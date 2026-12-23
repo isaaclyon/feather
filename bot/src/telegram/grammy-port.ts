@@ -106,6 +106,9 @@ function sendExtra(options: SendOptions) {
 		...replyExtra(options),
 		...(options.silent === true ? { disable_notification: true } : {}),
 		link_preview_options: { is_disabled: true },
+		...(options.forceReply === undefined
+			? {}
+			: { reply_markup: { force_reply: true as const, input_field_placeholder: options.forceReply } }),
 	};
 }
 

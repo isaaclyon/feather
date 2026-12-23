@@ -195,6 +195,60 @@ test("T-tap-rows: two taps in one message mark their own rows; the first choice 
 	assert.equal(faux.state.callCount, 3);
 });
 
+test("Other: the tap opens a reply naming the question, and only the typed answer reaches the model", async () => {
+	const button = (data: string, label: string) => `<tg-button type="callback_data" data="${data}">${label}</tg-button>`;
+	const asked = [
+		"Which day?",
+		button("Friday", "Friday"),
+		button("Saturday", "Saturday"),
+		button("tg-other:Which day?", "Other…"),
+		"How long?",
+		button("One hour", "One hour"),
+		button("tg-other:How long?", "Other…"),
+	].join("\n\n");
+	const faux = newFaux();
+	const seen: string[] = [];
+	faux.setResponses([
+		fauxAssistantMessage(asked),
+		observe((messages) => seen.push(lastUserText(messages)), fauxAssistantMessage("Sunday it is.")),
+	]);
+	const port = new FakeTelegram();
+	let refuse = true;
+	port.use((call) => {
+		if (refuse && call.options?.forceReply !== undefined) throw new TelegramApiError("sendMessage", 400, "Bad Request");
+	});
+	const { t } = await setup(faux, port);
+	await t.agent.channel.handleUpdate(textUpdate(CHAT, 10, "plan it"));
+	await delivered(t);
+	const question = await waitFor(() => port.created(CHAT).find((m) => m.text.startsWith("Which day?")));
+	const text = () => port.created(CHAT).find((m) => m.id === question.id)?.text ?? "";
+
+	await t.agent.channel.handleUpdate(callbackUpdate(CHAT, question.id, "tg-other:Which day?", { queryId: "o1" }));
+	assert.equal(text(), asked, "a refused reply box leaves the buttons usable");
+	refuse = false;
+	await t.agent.channel.handleUpdate(callbackUpdate(CHAT, question.id, "tg-other:Which day?", { queryId: "o2" }));
+	const box = await waitFor(() => port.created(CHAT).find((m) => m.text === "✍️ Which day?"));
+	await waitFor(() => text().includes("✅ Other…"));
+	assert.doesNotMatch(text(), /data="(Friday|Saturday|tg-other:Which day\?)"/);
+	assert.match(text(), /data="One hour"/, "the second question is still answerable");
+	assert.match(text(), /data="tg-other:How long\?"/);
+	assert.equal(faux.state.callCount, 1, "the tap itself does not reach the model");
+
+	const reply = textUpdate(CHAT, 11, "Sunday");
+	Object.assign(reply.message ?? {}, {
+		reply_to_message: {
+			message_id: box.id,
+			date: 0,
+			chat: reply.message?.chat,
+			from: { id: 1, is_bot: true, first_name: "B" },
+			text: box.text,
+		},
+	});
+	await t.agent.channel.handleUpdate(reply);
+	await waitFor(() => port.textsIn(CHAT).includes("Sunday it is."));
+	assert.deepEqual(seen, ["Sunday\n\n(reply to your message: «✍️ Which day?»)"]);
+});
+
 test("T-tap-stranger: taps from strangers or another sender are ignored silently and never reach the model", async () => {
 	const faux = newFaux();
 	const { t, port } = await setup(faux);

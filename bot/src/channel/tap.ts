@@ -8,6 +8,7 @@ import { routable, topicId } from "./classify.ts";
 import { choiceTap } from "./commands/model.ts";
 import { Buttons, buttonMessageKey, ChatInfo, rememberButtons, topic } from "./docs.ts";
 import { admit } from "./intake.ts";
+import { askOther, isOther } from "./other.ts";
 import type { ChannelRuntime } from "./scope.ts";
 
 const CONTEXT_CHARS = 1500;
@@ -39,12 +40,25 @@ export async function handleTap(rt: ChannelRuntime, query: CallbackQuery): Promi
 	if (await choiceTap(rt, query.data, { chatId, messageId, ...route })) return;
 	const conversation = await rt.directory.get(chatId, BG, route.threadId);
 	const sent = (await rt.harness.snapshot(Buttons, conversation.id, BG))?.messages[String(messageId)];
+	if (isOther(query.data)) {
+		const asked = await askOther(rt, query.data, { chatId, ...route });
+		return trackChoice(rt, conversation, { chatId, messageId, sent, data: query.data }, asked);
+	}
 	const content = callbackContent(query.data, sent ?? message.text ?? "");
 	const input = { chatId, ...route, messageId, requestId: `tg:${chatId}:cq:${query.id}`, content };
 	const result = await admit(conversation, rt.deliver, input, BG);
 	rt.log.info(result === "admitted" ? "tap_admitted" : "update_duplicate", { chat: chatId, message: messageId });
-	if (result === "admitted" && sent !== undefined)
-		rt.track(markChoice(rt, conversation, { chatId, messageId, sent, data: query.data }));
+	trackChoice(rt, conversation, { chatId, messageId, sent, data: query.data }, result === "admitted");
+}
+
+/** Mark the choice in the background when the tap was `taken` and the sent text is known. */
+function trackChoice(
+	rt: ChannelRuntime,
+	conversation: Conversation,
+	{ sent, ...tap }: Omit<Tap, "sent"> & { sent: string | undefined },
+	taken: boolean,
+): void {
+	if (taken && sent !== undefined) rt.track(markChoice(rt, conversation, { ...tap, sent }));
 }
 
 /**

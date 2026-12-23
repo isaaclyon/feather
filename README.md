@@ -10,6 +10,7 @@ My personal, self-improving assistant on Telegram. It runs on my own hardware in
 - **Uses the web as a person would.** It has a real Chrome that stays signed in, and I can watch or take over from my phone.
 - **Handles credentials carefully.** It can use logins from one 1Password vault without the model seeing the values.
 - **Keeps going.** Jobs, routines and unfinished work survive restarts.
+- **Asks with buttons.** When it needs a decision, I tap an option or "Other" to type my own.
 - **Asks first.** It is told to get my approval before it spends money, messages people, publishes or deletes. Nothing enforces this beyond its instructions.
 
 In Telegram: `/model`, `/thinking`, `/new`, `/stop`, `/compact`, `/status`, `/help`.

@@ -43,6 +43,8 @@ not start a turn or decide an approval. Topic lifecycle events are not prompts. 
   ✅ and the other choices of its `<tg-button-row>` are disabled; other rows of the message stay answerable (a button
   outside any row disables all of the message's choices). There is no waiting state: typing instead of tapping is just a
   message, and buttons keep working after a restart (old ones may just stay unmarked).
+  A button with data `tg-other:<question>` ("Other…") is not sent to the model: it opens a reply box showing the
+  question, and the typed reply is the answer.
 - **Steering.** Messages sent while the agent works are stored durably and join the current run at its next boundary, including tool rounds. Inputs that share an answer produce one Telegram reply.
 - **Commands.** `/new`, `/stop`, `/compact`, `/model`, `/thinking`, `/status`, `/help`. `/model` and `/thinking` choices are kept per chat across `/new` and restarts and win over `PI_MODEL` and `PI_THINKING`; `default` as the argument clears one. `/new` reports the total and the first words of up to
   five inputs that Durable actually withdrew in the stop. Inputs that were already running or that the stop kept

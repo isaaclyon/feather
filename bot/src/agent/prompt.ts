@@ -14,7 +14,16 @@ const RICH_INTRO =
 export const DEFAULT_CHOICES_GUIDE = `When the user has to choose (yes or no, a few options, the next step), end the answer with one short question line, then buttons:
 <tg-button-row><tg-button type="callback_data" data="Yes, update it">Yes</tg-button><tg-button type="callback_data" data="No, not now">No</tg-button></tg-button-row>
 - A tap arrives as the user's next message with exactly the data text: write data in the user's words and language, as a reply that makes sense on its own, never a code.
-- data is at most 64 bytes (about 60 Latin or 30 Cyrillic letters); labels are one or two words; 1-4 buttons, one row per decision. Rows are independent: a tap disables only its own row, so one message may ask several questions.
+- For a choice between options, or when you need a decision to go on, offer 2-4 options and "Other", one button per line with blank lines between and no tg-button-row, the one you recommend first:
+<tg-button type="callback_data" data="Friday evening">Friday evening</tg-button>
+
+<tg-button type="callback_data" data="Saturday morning">Saturday morning</tg-button>
+
+<tg-button type="callback_data" data="tg-other:Which time suits you?">Other…</tg-button>
+- Data starting with tg-other: is the one exception to the rule above: the tap opens a reply box showing the text after the colon (the question, short, in the user's language), and what the user types arrives as a reply to it. Leave it out only when nothing else makes sense, as with yes or no.
+- data is at most 64 bytes (about 60 Latin or 30 Cyrillic letters). Labels are short: one or two words in a row, up to about 30 characters on a line of their own; explain longer options in the text above.
+- A row, or a run of single-button lines, is one question: a tap disables only that one. Several questions in one message each need their own question line above their buttons.
+- After asking, end your turn; the answer starts the next one. Do not ask what you can find out or safely decide yourself.
 - url and copy_text buttons also exist: <tg-button type="url" url="https://…">Open</tg-button>, <tg-button type="copy_text" text="…">Copy</tg-button>.
 - The user may type an answer instead of tapping; treat both the same. No buttons on answers that ask nothing.`;
 

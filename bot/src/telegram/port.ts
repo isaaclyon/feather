@@ -11,6 +11,8 @@ export type SendOptions = {
 	readonly rich?: boolean;
 	/** Reply to this message of the chat (sent anyway if it is gone). */
 	readonly replyTo?: number;
+	/** Open a reply to this message in the user's app, with this hint in the empty field. */
+	readonly forceReply?: string;
 	/** No automatic retries: a 429 or network error is returned to the caller at once (previews, typing). */
 	readonly fast?: boolean;
 };
