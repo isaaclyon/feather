@@ -60,6 +60,6 @@ node test/run.mjs                    # check all containers against fake outside
 
 `docker compose down` keeps all data. Adding `-v` deletes the conversations, Claude login and browser logins.
 
-## Credits
+## License and credits
 
-`bot/` is a fork of [smixs/pi-durable-telegram](https://github.com/smixs/pi-durable-telegram), under its [MIT license](bot/LICENSE).
+[MIT](LICENSE). `bot/` is a fork of [smixs/pi-durable-telegram](https://github.com/smixs/pi-durable-telegram), under its [MIT license](bot/LICENSE).
