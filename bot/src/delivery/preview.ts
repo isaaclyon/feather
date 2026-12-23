@@ -5,6 +5,7 @@ import { draftMarkdown } from "../format/rich.ts";
 import type { Logger } from "../runtime/log.ts";
 import { classifyTelegramError, TelegramApiError, telegramErrorSummary } from "../telegram/errors.ts";
 import type { TelegramPort } from "../telegram/port.ts";
+import { hintLine } from "./hints.ts";
 import { failureFields } from "./typing.ts";
 
 const PREVIEW_CHARS = 3500;
@@ -14,6 +15,7 @@ export const DRAFT_REFRESH_MS = 20_000;
 
 export type IndicatorSettings = {
 	background: boolean;
+	style: "draft" | "steps";
 	label: string;
 	kinds: readonly (readonly [string, string])[];
 	kindOther: string;
@@ -30,7 +32,10 @@ export type IndicatorSettings = {
  *   PI_INDICATOR_BACKGROUND        on | off                   on
  *       Typing and a draft on runs without an owner's message (reminder, internal task, intake, helper report).
  *       off: such runs show nothing, as before T2585.
- *   PI_INDICATOR_LABEL             text with {kind}           ⚙ background: {kind}
+ *   PI_INDICATOR_STYLE             draft | steps              draft
+ *       steps: with rich messages, a run for the owner's message shows one message listing its tool calls (`steps.ts`)
+ *       instead of a draft, and a background run shows only typing.
+ *   PI_INDICATOR_LABEL             text with {kind}           ⚙️ background: {kind}
  *       First line of a background draft.
  *   PI_INDICATOR_KINDS             prefix=kind,prefix=kind    remind:=routine,job:=job,internal:=internal task,in:=intake,helper-report:=helper report
  *       {kind} by the run's request-id prefix; the first matching prefix wins.
@@ -49,7 +54,8 @@ export type IndicatorSettings = {
  */
 export const INDICATOR_DEFAULTS: Readonly<IndicatorSettings> = Object.freeze({
 	background: true,
-	label: "⚙ background: {kind}",
+	style: "draft",
+	label: "⚙️ background: {kind}",
 	kinds: Object.freeze([
 		["remind:", "routine"],
 		["job:", "job"],
@@ -81,6 +87,9 @@ export function indicatorSettings(env: NodeJS.ProcessEnv = process.env): {
 	const background = env.PI_INDICATOR_BACKGROUND?.trim().toLowerCase();
 	if (background === "off" || background === "on") settings.background = background === "on";
 	else if (background !== undefined && background !== "") problems.push("PI_INDICATOR_BACKGROUND: on or off");
+	const style = env.PI_INDICATOR_STYLE?.trim().toLowerCase();
+	if (style === "draft" || style === "steps") settings.style = style;
+	else if (style !== undefined && style !== "") problems.push("PI_INDICATOR_STYLE: draft or steps");
 	if (env.PI_INDICATOR_LABEL !== undefined && env.PI_INDICATOR_LABEL.trim() !== "")
 		settings.label = env.PI_INDICATOR_LABEL.trim();
 	if (env.PI_INDICATOR_KINDS !== undefined && env.PI_INDICATOR_KINDS.trim() !== "") {
@@ -153,7 +162,7 @@ export function renderPreview(frame: PreviewFrame): string {
 		const fence = fenceStateAfter(body.slice(0, body.length - kept.length), undefined);
 		body = `${fence === undefined ? "" : `${fence.line}\n`}…${kept}`;
 	}
-	const hint = frame.hint === undefined ? "" : `\n\n⚙ ${frame.hint}`;
+	const hint = frame.hint === undefined ? "" : `\n\n${hintLine(frame.hint)}`;
 	// T2585: a background run shows what it is above the body; a compaction inside the run adds its own line.
 	const label = frame.label === undefined ? "" : `${frame.label}\n\n`;
 	const compacting = typeof frame.compacting === "string" && frame.compacting !== "" ? `\n\n${frame.compacting}` : "";

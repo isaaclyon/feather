@@ -4,6 +4,7 @@ import type { ChannelHookSet } from "../channel/hooks.ts";
 import type { FatalHandler } from "../runtime/fatal.ts";
 import type { Logger } from "../runtime/log.ts";
 import type { TelegramPort } from "../telegram/port.ts";
+import type { StepsState } from "./steps.ts";
 
 export type DeliverInput = {
 	chatId: number;
@@ -29,12 +30,20 @@ export type Outcome =
 	| { kind: "shared"; entryId: number };
 
 /** `resubmit`: how many times /stop sent this message back after stopping the run it was steered into. */
-export type WaitState = { phase: "wait"; submissionId?: number; preview?: Preview; resubmit?: number };
+export type WaitState = {
+	phase: "wait";
+	submissionId?: number;
+	preview?: Preview;
+	resubmit?: number;
+	steps?: StepsState;
+};
 
 export type SendState = {
 	phase: "send";
 	outcome: Outcome;
 	preview?: Preview;
+	/** The run's steps message, while it still has to be shrunk to one line. */
+	steps?: StepsState;
 	/** Chunks delivered (or given up on) so far. */
 	sent: number;
 	/** Index of a non-idempotent send started but not recorded: after a crash chunk 0 is sent again, others skipped. */

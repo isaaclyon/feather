@@ -3,6 +3,7 @@ import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import type { Conversation } from "@earendil-works/pi-durable";
 import type { Message, Update } from "grammy/types";
 import { probeImage } from "../agent/tools/image-probe.ts";
+import { stopTarget } from "../delivery/steps.ts";
 import { truncate } from "../format/escape.ts";
 import { contextLine } from "../format/rich.ts";
 import {
@@ -66,7 +67,14 @@ async function route(rt: ChannelRuntime, update: Update): Promise<void> {
 		rt.log.info("update_ignored", access.fields);
 		return;
 	}
-	if (update.callback_query !== undefined) return handleTap(rt, update.callback_query);
+	const tap = update.callback_query;
+	const target = stopTarget(tap?.data);
+	if (tap !== undefined && target !== undefined) {
+		// The Stop button of a steps message names its delivery, as a draft's stop does.
+		await rt.port.answerCallbackQuery(tap.id).catch(() => {});
+		return stopFromDraft(rt, access.chatId, { draft_id: target }, update.update_id);
+	}
+	if (tap !== undefined) return handleTap(rt, tap);
 	const stopped = update.stopped_message_generation;
 	if (stopped !== undefined) return stopFromDraft(rt, access.chatId, stopped, update.update_id);
 	const message = update.message;
@@ -151,7 +159,7 @@ async function runCommand(scope: MessageScope, input: MessageInput, name: string
 async function stopFromDraft(
 	rt: ChannelRuntime,
 	chatId: number,
-	stopped: NonNullable<Update["stopped_message_generation"]>,
+	stopped: Pick<NonNullable<Update["stopped_message_generation"]>, "draft_id" | "message_thread_id">,
 	updateId: number,
 ): Promise<void> {
 	const liveRun = await draftScope(rt, chatId, stopped.draft_id, updateId, stopped.message_thread_id);

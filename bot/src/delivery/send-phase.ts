@@ -23,6 +23,7 @@ import { checkAnswer, quietAnswer } from "./answer-check.ts";
 import { finalReplyText } from "./final-text.ts";
 import { stallsQueue, unansweredText } from "./outcome.ts";
 import { withPlainFallback } from "./preview.ts";
+import { finishSteps } from "./steps.ts";
 import type { DeliverInput, DeliverState, DeliveryDeps, Outcome, SendState } from "./types.ts";
 import { terminal } from "./wait-phase.ts";
 
@@ -302,6 +303,11 @@ function failed(job: Job, error: unknown, kind: string): Sent {
 
 async function finish(job: Job, state: SendState): Promise<void> {
 	const outcome = state.outcome;
+	if (state.steps !== undefined)
+		await finishSteps(
+			{ port: job.port, chatId: job.task.input.chatId, log: job.deps.log, signal: job.runtime.signal },
+			state.steps,
+		);
 	if (outcome.kind === "unanswered" && stallsQueue(outcome.reason)) await unstickQueue(job, outcome);
 	await job.runtime.commit(async (tx): Promise<Next> => {
 		if (outcome.kind === "answer") {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { finalReplyText } from "../../src/delivery/final-text.ts";
 import { toolHint } from "../../src/delivery/hints.ts";
+import { LiveTracker } from "../../src/delivery/live-frame.ts";
 import { stallsQueue, trimDetail, unansweredText } from "../../src/delivery/outcome.ts";
 import { classifyTelegramError, TelegramApiError, TelegramUnknown } from "../../src/telegram/errors.ts";
 
@@ -105,4 +106,29 @@ test("model errors: auth only on auth signals; overflow, limits and others keep 
 		assert.match(text(auth), /auth failed/, auth);
 	for (const other of ["invalid token count in request 401 times", "request req_401abc failed", "connection reset"])
 		assert.doesNotMatch(text(other), /auth failed/, other);
+});
+
+test("tool hint: browser steps in plain words, without typed text or full addresses", () => {
+	const hint = (...args: string[]) => toolHint("browser", { args });
+	assert.equal(hint("open", "https://user:pw@www.example.com/reset?token=abc"), "🌐 Opening example.com");
+	assert.equal(hint("open", "example.com/a"), "🌐 Opening example.com");
+	assert.equal(hint("open", "about:blank"), "🌐 Opening a page");
+	assert.equal(hint("fill", "@e3", "hunter2"), "🌐 Typing on the page");
+	assert.equal(hint("eval", "secret()"), "🌐 Using the browser");
+	assert.equal(toolHint("browser", undefined), "🌐 Using the browser");
+});
+
+test("tool hint: a script shows the newest tool it runs, else that it works", () => {
+	const hint = (nestedTools: object[]) =>
+		new LiveTracker(1).update({
+			run: { taskId: 1, inputs: [1], turns: 0 },
+			tools: [{ callId: "a", name: "codemode", status: "running" }],
+			nestedTools,
+		} as never).hint;
+	const open = { name: "browser", arguments: { args: ["open", "https://example.com"] } };
+	assert.equal(hint([]), "Working");
+	assert.equal(hint([{ ...open, status: "running" }]), "🌐 Opening example.com");
+	assert.equal(hint([{ ...open, status: "done" }]), "Working");
+	const bash = { name: "bash", arguments: { command: "ls" }, status: "running" };
+	assert.equal(hint([{ ...open, status: "running" }, bash]), "bash: ls");
 });

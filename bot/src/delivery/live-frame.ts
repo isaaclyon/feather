@@ -41,6 +41,10 @@ export class LiveTracker {
 
 	#hint(live: Readonly<LiveState>): string | undefined {
 		const running = live.tools?.find((slot) => slot.status === "running");
-		return running === undefined ? undefined : toolHint(running.name, this.#args.get(running.callId));
+		if (running === undefined) return undefined;
+		// A script's own tool calls say more than the script: show the newest one that runs.
+		const nested = live.nestedTools?.findLast((slot) => slot.status === "running");
+		if (nested !== undefined) return toolHint(nested.name, nested.arguments);
+		return toolHint(running.name, this.#args.get(running.callId));
 	}
 }

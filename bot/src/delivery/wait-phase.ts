@@ -1,5 +1,7 @@
 import type { Context } from "@earendil-works/chord/context";
+import type { JsonValue } from "@earendil-works/chord/json";
 import {
+	AssistantEntry,
 	type ConversationId,
 	type EntryId,
 	LiveDoc,
@@ -9,6 +11,7 @@ import {
 	type Submission,
 	type SubmissionDraft,
 	type SubmissionId,
+	type TaskId,
 	type TaskRuntime,
 	type Tx,
 	type UserInput,
@@ -17,6 +20,7 @@ import { DELIVERED_RING_SIZE, Delivered, StopResume } from "../channel/docs.ts";
 import { LiveTracker } from "./live-frame.ts";
 import { trimDetail } from "./outcome.ts";
 import { backgroundLabel, type IndicatorSettings, indicatorSettings, PreviewStreamer } from "./preview.ts";
+import { StepsMessage, type StepsState } from "./steps.ts";
 import type { DeliverInput, DeliverState, DeliveryDeps, Outcome, SendState, WaitState } from "./types.ts";
 import { TypingPulse } from "./typing.ts";
 
@@ -60,8 +64,8 @@ export async function waitPhase(
 	if (task.state.checkpoint.submissionId === undefined) {
 		await runtime.commit((_tx, current) => running({ ...waitOf(current), submissionId: submission.id }), context);
 	}
-	const settled = await streamUntilSettled(task, submission, runtime, context, deps);
-	await runtime.commit((tx, current) => decide(tx, current, settled, runtime), context);
+	const { settled, steps } = await streamUntilSettled(task, submission, runtime, context, deps);
+	await runtime.commit((tx, current) => decide(tx, current, settled, runtime, steps), context);
 }
 
 /**
@@ -192,7 +196,7 @@ async function streamUntilSettled(
 	runtime: Runtime,
 	context: Context,
 	deps: DeliveryDeps,
-): Promise<SettledSubmissionRecord> {
+): Promise<{ settled: SettledSubmissionRecord; steps?: StepsState | undefined }> {
 	const port = deps.port();
 	const { chatId, messageId, whenBusy, laneBotId, threadId } = task.input;
 	// A run without an owner's message in the owner's lane (reminder, internal task, intake, helper report) shows typing
@@ -210,11 +214,32 @@ async function streamUntilSettled(
 		whenBusy === "followUp" &&
 		task.state.checkpoint.preview === undefined
 	) {
-		return submission.wait(context);
+		return { settled: await submission.wait(context) };
 	}
 	const owner = messageId !== undefined && laneBotId === undefined && task.input.requestId.startsWith("tg:");
 	const typing = new TypingPulse(port, chatId, runtime.signal, deps.log, Date.now, indicator.typingMs, threadId);
-	const draft = deps.rich === true && task.state.checkpoint.preview === undefined;
+	const listed =
+		indicator.style === "steps" &&
+		deps.rich === true &&
+		(owner || background) &&
+		task.state.checkpoint.preview === undefined;
+	const steps =
+		listed && owner
+			? new StepsMessage({
+					port,
+					chatId,
+					...(threadId === undefined ? {} : { threadId }),
+					taskId: Number(task.id),
+					log: deps.log,
+					signal: runtime.signal,
+					now: () => runtime.now(),
+					intervalMs: deps.previewIntervalMs ?? indicator.editMs,
+					state: task.state.checkpoint.steps,
+					argsOf: (taskId) => callArgs(deps, runtime, taskId, context),
+					save: (state) => runtime.commit((_tx, current) => running({ ...waitOf(current), steps: state }), context),
+				})
+			: undefined;
+	const draft = !listed && deps.rich === true && task.state.checkpoint.preview === undefined;
 	const preview = new PreviewStreamer({
 		port,
 		chatId,
@@ -244,7 +269,9 @@ async function streamUntilSettled(
 		typing.set(shown);
 		// Another delivery leads this run: stop this preview, so its draft is not refreshed next to the leader's.
 		if (frame.mine && !shown) void preview.close();
-		if (shown)
+		if (shown && steps !== undefined && call.value !== null)
+			await steps.push(call.value, frame.compacting ? indicator.compacting : undefined);
+		else if (shown && !listed)
 			preview.push({
 				...frame,
 				text: showText ? frame.text : "",
@@ -252,14 +279,36 @@ async function streamUntilSettled(
 				...(label === undefined ? {} : { label }),
 			});
 	});
+	let settled: SettledSubmissionRecord;
 	try {
-		return await submission.wait(context);
+		settled = await submission.wait(context);
 	} finally {
 		await watch?.stop();
 		releaseRuns(task.id);
 		typing.stop();
 		await preview.close();
+		await steps?.close();
 	}
+	return { settled, steps: await steps?.end(stepsEnd(settled)) };
+}
+
+/** The arguments of a model's own tool call, from its answer: `pi.live` streams them, but not always to the end. */
+async function callArgs(deps: DeliveryDeps, runtime: Runtime, taskId: TaskId, context: Context) {
+	try {
+		const input = (await deps.harness().getTask(taskId, context))?.input as { assistant?: EntryId; callId?: string };
+		if (input?.assistant === undefined) return undefined;
+		const message = (await runtime.entry(AssistantEntry, input.assistant, context))?.model?.[0];
+		if (message?.role !== "assistant") return undefined;
+		const call = message.content.find((part) => part.type === "toolCall" && part.id === input.callId);
+		return call?.type === "toolCall" ? (call.arguments as JsonValue) : undefined;
+	} catch {
+		return undefined; // The step is then shown by its name alone.
+	}
+}
+
+function stepsEnd(settled: SettledSubmissionRecord) {
+	if (settled.status !== "unanswered") return "done";
+	return settled.reason === "aborted" ? "stopped" : "failed";
 }
 
 function waitOf(current: Running): WaitState {
@@ -275,7 +324,14 @@ export function terminal(): Next {
 	return { status: "terminal", outcome: { status: "completed", result: null } };
 }
 
-async function decide(tx: Tx, current: Running, settled: SettledSubmissionRecord, runtime: Runtime): Promise<Next> {
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: upstream's, with the steps message carried along
+async function decide(
+	tx: Tx,
+	current: Running,
+	settled: SettledSubmissionRecord,
+	runtime: Runtime,
+	steps: StepsState | undefined,
+): Promise<Next> {
 	const wait = waitOf(current);
 	// This delivery decides now: its submission no longer claims a shared answer ahead of the others.
 	forgetOwner(await tx.doc(Delivered, runtime.conversationId), Number(settled.id));
@@ -287,12 +343,14 @@ async function decide(tx: Tx, current: Running, settled: SettledSubmissionRecord
 			resume.ids.splice(at, 1);
 			const again: WaitState = { phase: "wait", resubmit: (wait.resubmit ?? 0) + 1 };
 			if (wait.preview !== undefined) again.preview = wait.preview;
+			if (steps !== undefined) again.steps = steps;
 			return running(again);
 		}
 	}
 	const outcome = await outcomeOf(tx, settled, runtime.conversationId, current.id, isOwner(current.input));
 	const next: SendState = { phase: "send", outcome, sent: 0, messageIds: [] };
 	if (wait.preview !== undefined) next.preview = wait.preview;
+	if (steps !== undefined) next.steps = steps;
 	return running(next);
 }
 

@@ -13,6 +13,8 @@ export type SendOptions = {
 	readonly replyTo?: number;
 	/** Open a reply to this message in the user's app, with this hint in the empty field. */
 	readonly forceReply?: string;
+	/** One inline button under a text message (rich messages carry their own); an edit without it removes it. */
+	readonly button?: { readonly text: string; readonly data: string };
 	/** No automatic retries: a 429 or network error is returned to the caller at once (previews, typing). */
 	readonly fast?: boolean;
 };

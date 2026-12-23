@@ -8,7 +8,8 @@ import { sleep, waitFor } from "../helpers/env.ts";
 import { FakeTelegram } from "../helpers/fake-telegram.ts";
 
 test("preview render: tail with the open fence reopened, tool hint appended", () => {
-	assert.equal(renderPreview({ text: "abc", hint: "bash: ls" }), "abc\n\n⚙ bash: ls");
+	assert.equal(renderPreview({ text: "abc", hint: "bash: ls" }), "abc\n\n⚙️ bash: ls");
+	assert.equal(renderPreview({ text: "", hint: "🌐 Reading the page" }), "🌐 Reading the page");
 	const long = `\`\`\`ts\n${"x\n".repeat(3000)}`;
 	const out = renderPreview({ text: long, hint: undefined });
 	assert.ok(out.startsWith("```ts\n…"));
@@ -98,8 +99,8 @@ test("draft: thinking first, then frames; a quiet run re-sends its draft before 
 		port.drafts.map((draft) => [draft.draftId, draft.markdown]),
 		[
 			[7, THINKING],
-			[7, "⚙ bash: npm test"],
-			[7, "⚙ bash: npm test"],
+			[7, "⚙️ bash: npm test"],
+			[7, "⚙️ bash: npm test"],
 		],
 	);
 	assert.equal(port.count("sendMessage"), 0);

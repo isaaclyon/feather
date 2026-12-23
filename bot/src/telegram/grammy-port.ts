@@ -44,17 +44,8 @@ export function createGrammyPort(options: GrammyPortOptions): TelegramPort {
 					),
 		editMessageText: (chatId, messageId, text, o, signal) =>
 			guard("editMessageText", async () => {
-				const { markdown, keyboard } = o.rich === true ? liftKeyboard(text) : { markdown: text, keyboard: [] };
-				const content = o.rich === true ? { markdown } : text;
-				// Always sent: an edit without buttons takes the old keyboard away.
-				const reply_markup = { inline_keyboard: keyboard };
-				await pick(o).editMessageText(
-					chatId,
-					messageId,
-					content,
-					o.html === true ? { parse_mode: "HTML", reply_markup } : { reply_markup },
-					grammySignal(signal),
-				);
+				const { content, extra } = o.rich === true ? richEdit(text) : textEdit(text, o);
+				await pick(o).editMessageText(chatId, messageId, content, extra, grammySignal(signal));
 			}),
 		sendDraft: (chatId, draftId, markdown, signal, threadId) =>
 			guard("sendRichMessageDraft", async () => {
@@ -109,12 +100,32 @@ export function grammySignal(signal: AbortSignal | undefined): GrammySignal {
 	return signal as unknown as GrammySignal;
 }
 
+/** An edit always sends its keyboard: without buttons it takes the old one away. */
+function richEdit(text: string) {
+	const { markdown, keyboard } = liftKeyboard(text);
+	return { content: { markdown }, extra: { reply_markup: { inline_keyboard: keyboard } } };
+}
+
+function textEdit(text: string, options: SendOptions) {
+	const extra = {
+		...(options.html === true ? { parse_mode: "HTML" as const } : {}),
+		reply_markup: { inline_keyboard: options.button === undefined ? [] : buttonRows(options.button) },
+		link_preview_options: { is_disabled: true },
+	};
+	return { content: text, extra };
+}
+
+function buttonRows({ text, data }: NonNullable<SendOptions["button"]>) {
+	return [[{ text, callback_data: data }]];
+}
+
 function sendExtra(options: SendOptions) {
 	return {
 		...(options.html === true ? { parse_mode: "HTML" as const } : {}),
 		...replyExtra(options),
 		...(options.silent === true ? { disable_notification: true } : {}),
 		link_preview_options: { is_disabled: true },
+		...(options.button === undefined ? {} : { reply_markup: { inline_keyboard: buttonRows(options.button) } }),
 		...(options.forceReply === undefined
 			? {}
 			: { reply_markup: { force_reply: true as const, input_field_placeholder: options.forceReply } }),
