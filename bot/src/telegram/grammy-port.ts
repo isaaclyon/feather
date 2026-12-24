@@ -1,4 +1,5 @@
 import { Api, GrammyError, HttpError, InputFile } from "grammy";
+import { escapeDollars } from "./dollars.ts";
 import { TelegramApiError, TelegramUnavailable, TelegramUnknown } from "./errors.ts";
 import { liftKeyboard } from "./keyboard.ts";
 import type { BotCommandSpec, ChatAction, SendOptions, TelegramPort } from "./port.ts";
@@ -35,7 +36,12 @@ export function createGrammyPort(options: GrammyPortOptions): TelegramPort {
 							...replyExtra(o),
 							...(keyboard.length === 0 ? {} : { reply_markup: { inline_keyboard: keyboard } }),
 						};
-						const sent = await pick(o).sendRichMessage(chatId, { markdown }, extra, grammySignal(signal));
+						const sent = await pick(o).sendRichMessage(
+							chatId,
+							{ markdown: escapeDollars(markdown) },
+							extra,
+							grammySignal(signal),
+						);
 						return sent.message_id;
 					})
 				: guard(
@@ -56,7 +62,7 @@ export function createGrammyPort(options: GrammyPortOptions): TelegramPort {
 				await fast.sendRichMessageDraft(
 					chatId,
 					draftId,
-					{ markdown },
+					{ markdown: escapeDollars(markdown) },
 					{ can_stop: options.canStopDrafts ?? true, ...threadExtra(threadId) },
 					grammySignal(signal),
 				);
@@ -107,7 +113,7 @@ export function grammySignal(signal: AbortSignal | undefined): GrammySignal {
 /** An edit always sends its keyboard: without buttons it takes the old one away. */
 function richEdit(text: string) {
 	const { markdown, keyboard } = liftKeyboard(text);
-	return { content: { markdown }, extra: { reply_markup: { inline_keyboard: keyboard } } };
+	return { content: { markdown: escapeDollars(markdown) }, extra: { reply_markup: { inline_keyboard: keyboard } } };
 }
 
 function textEdit(text: string, options: SendOptions) {
