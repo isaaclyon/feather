@@ -14,8 +14,8 @@ services:
       PI_PROVIDER: ${PI_PROVIDER:-anthropic}
       PI_MODEL: ${PI_MODEL:-claude-opus-5-6}
       PI_THINKING: ${PI_THINKING:-medium}
-      # Older messages are summarized in the background from 75% of this many tokens; at the cap the chat waits for it.
-      PI_CONTEXT_CAP: ${PI_CONTEXT_CAP:-100000}
+      # Older messages are summarized in the background from about 33K tokens below this cap; at the cap the chat waits for it.
+      PI_CONTEXT_CAP: ${PI_CONTEXT_CAP:-150000}
       PI_PLUGINS: ${PI_PLUGINS:-approval,reminders,helpers,skills,history,browser}
       # One message per answer that lists the tool calls, instead of Telegram's drafts.
       PI_INDICATOR_STYLE: ${PI_INDICATOR_STYLE:-steps}
