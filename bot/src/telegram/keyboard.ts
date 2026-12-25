@@ -1,5 +1,5 @@
 import type { InlineKeyboardButton } from "grammy/types";
-import { closesFence, type FenceOpener, parseFenceOpener } from "../format/fence.ts";
+import { hide, hideCode } from "../format/code.ts";
 import { BUTTON, decodeEntities } from "../format/rich.ts";
 
 /** Shown above the keyboard when a message has nothing but buttons: Telegram refuses an empty text. */
@@ -7,10 +7,6 @@ export const BUTTONS_ONLY_TEXT = "👇";
 
 const DATA_MAX_BYTES = 64;
 const STYLES = ["danger", "success", "primary"] as const;
-/** Stands in for hidden characters, so offsets in the masked text are those of the original. */
-const HIDDEN = "\uE000";
-/** An escape, a tag (its attributes may hold backticks), or a code span within one paragraph. */
-const CODE_SPAN = /\\[^\r\n]|<\/?[a-z][^<>]*>|(?<!`)(`+)(?!`)(?:(?!\r?\n[ \t]*\r?\n)[^\uE000])*?(?<!`)\1(?!`)/gi;
 /** Containers whose buttons belong to their place in the text. */
 const CONTAINER = /<(\/?)(?:details|table|blockquote|pre|code|ul|ol|tg-collage|tg-slideshow)\b[^>]*>/gi;
 /** A button row, or a line of nothing but buttons. A label never runs into another button. */
@@ -18,7 +14,6 @@ const CANDIDATE =
 	/<tg-button-row\b[^>]*>((?:(?!<tg-button-row\b)[\s\S])*?)<\/tg-button-row>|^ {0,3}(?:<tg-button(?=[\s>])[^>]*>(?:(?!<\/?tg-button\b)[\s\S])*<\/tg-button>[ \t]*)+\r?$/gim;
 /** What may not stand before a row on its line: a quote mark, a table cell, a bare list marker, code indentation. */
 const NOT_ALONE = /^\s*>|\||^\s*(?:[-*+]|\d+[.)])\s*$|^(?: {4}|\t)\s*$/;
-const LIST_MARKERS = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*/;
 const RULE_LINES = /^(?:\s*(?:-{3,}|\*{3,}|_{3,})[ \t]*(?:\r?\n|$))+/;
 
 type Row = { start: number; end: number; buttons: InlineKeyboardButton[] };
@@ -146,17 +141,7 @@ function attribute(attrs: string, name: string): string | undefined {
 
 /** The text with code and containers hidden character by character; line breaks stay. */
 function mask(markdown: string): string {
-	let fence: FenceOpener | undefined;
-	const text = markdown
-		.split("\n")
-		.map((line) => {
-			const inside = fence !== undefined;
-			if (fence === undefined) fence = parseFenceOpener(line.replace(LIST_MARKERS, "").trimEnd());
-			else if (closesFence(line, fence)) fence = undefined;
-			return inside || fence !== undefined ? hide(line) : line;
-		})
-		.join("\n")
-		.replace(CODE_SPAN, (match: string, ticks: string | undefined) => (ticks === undefined ? match : hide(match)));
+	const text = hideCode(markdown);
 	let out = "";
 	let from = 0;
 	let depth = 0;
@@ -167,8 +152,4 @@ function mask(markdown: string): string {
 		from = tag.index + tag[0].length;
 	}
 	return out + (depth > 0 ? hide(text.slice(from)) : text.slice(from));
-}
-
-function hide(text: string): string {
-	return text.replace(/[^\r\n]/g, HIDDEN);
 }
