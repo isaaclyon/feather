@@ -308,6 +308,25 @@ test("/jobs: runs of one job never overlap, and a finished run does not replace 
 	assert.equal(await readFile(join(work, "ran"), "utf8"), "x\n");
 });
 
+test("/jobs: a menu that shows a running job shows the result, whatever was tapped meanwhile", async () => {
+	const { start, job, stored, say, tap, port } = await room(RICH);
+	await start(() => T0);
+	await job({ op: "add", name: "slow", command: "sleep 1", cron: "0 9 * * *" });
+	const menu = (await say("/jobs"))?.id ?? 0;
+	const slow = `j${(await stored()).slow?.madeBy}`;
+	await tap(menu, `tg-jobs:run:${slow}`);
+	assert.match(await tap(menu, `tg-jobs:pause:${slow}`), /⏳ <b>slow<\/b>: running now[\s\S]*Refresh[\s\S]*>Resume</);
+	await waitFor(() => /⏸ <b>slow[\s\S]*ok, printed nothing[\s\S]*Run now/.test(port.messages.get(menu)?.text ?? ""));
+	const add = { op: "add", command: "sleep 1; echo found", cron: "0 9 * * *", notify: "owner", once: true };
+	await job({ ...add, name: "found" });
+	await tap(menu, `tg-jobs:run:j${(await stored()).found?.madeBy}`);
+	await waitFor(() => port.messages.get(menu)?.text.includes("done and gone"));
+	await job({ ...add, name: "removed" });
+	await tap(menu, `tg-jobs:run:j${(await stored()).removed?.madeBy}`);
+	await job({ op: "remove", name: "removed" });
+	await waitFor(() => port.messages.get(menu)?.text.includes("removed while it ran"));
+});
+
 test("/jobs: a run by hand cut off by a restart frees the job", async () => {
 	const { start, job, stored, runs, say, tap, work } = await room(RICH);
 	await start(() => T0);

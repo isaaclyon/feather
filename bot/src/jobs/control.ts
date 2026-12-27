@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
-import type { ConversationId, Harness, RegistrySnapshot, TaskId, Tx } from "@earendil-works/pi-durable";
+import type { ConversationId, Harness, RegistrySnapshot, Tx } from "@earendil-works/pi-durable";
 import { ChatInfo, ChatMap, chatKey } from "../channel/docs.ts";
 import { admitIn } from "../channel/intake.ts";
 import { BY_OWNER } from "../channel/quiet.ts";
@@ -65,9 +65,9 @@ export async function setPaused(
 	}, BG);
 }
 
-export type Started = { readonly result: "started"; readonly task?: TaskId } | { readonly result: "busy" | "gone" };
+export type Started = "started" | "busy" | "gone";
 
-/** Run it now, beside its schedule. A job gets a task of its own, to wait for; a routine wakes the agent. */
+/** Run it now, beside its schedule. A job gets a task of its own; a routine wakes the agent. */
 export function runNow(
 	harness: Harness,
 	registry: RegistrySnapshot,
@@ -79,22 +79,22 @@ export function runNow(
 	return harness.commit(async (tx): Promise<Started> => {
 		if (item.kind === "routine") {
 			const routine = (await tx.doc(Reminders, id)).items[item.ref];
-			if (routine === undefined) return { result: "gone" };
+			if (routine === undefined) return "gone";
 			const content = `[routine ${item.ref}, set ${formatLocal(routine.setAt, routine.tz)}, ${BY_OWNER}] ${routine.text}`;
 			const chat = await tx.doc(ChatInfo, id);
 			await admitIn(tx, id, deliver, { ...chat, whenBusy: "followUp", requestId: `run:${item.ref}:${key}`, content });
-			return { result: "started" };
+			return "started";
 		}
 		const job = (await tx.doc(Jobs, id)).items[item.name];
-		if (job === undefined || job.madeBy !== item.job.madeBy) return { result: "gone" };
-		if (job.busy !== undefined) return { result: "busy" };
+		if (job === undefined || job.madeBy !== item.job.madeBy) return "gone";
+		if (job.busy !== undefined) return "busy";
 		const task = await tx.createTask(
 			registry.task(JOB_TASK) as unknown as JobTask,
 			{ name: item.name, madeBy: job.madeBy, due: 0, manual: true },
 			{ ownership: { kind: "conversation" }, background: true, conversationId: id },
 		);
 		job.busy = Number(task);
-		return { result: "started", task };
+		return "started";
 	}, BG);
 }
 

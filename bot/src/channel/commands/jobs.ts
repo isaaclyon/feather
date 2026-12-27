@@ -15,6 +15,7 @@ import {
 import type { Job, Run } from "../../jobs/task.ts";
 import type { Every } from "../../plugins/reminders/time.ts";
 import { formatLocal } from "../../plugins/reminders/time.ts";
+import { errorSummary } from "../../runtime/log.ts";
 import { TelegramApiError, telegramErrorSummary } from "../../telegram/errors.ts";
 import { type ChatAddress, topic } from "../docs.ts";
 import { recordKey } from "../intake.ts";
@@ -22,6 +23,8 @@ import { type ChannelRuntime, type MessageScope, reply } from "../scope.ts";
 
 const PER_PAGE = 8;
 const RUNS_SHOWN = 5;
+/** How often a menu looks whether the run it shows has ended. */
+const FOLLOW_MS = 500;
 const LABEL_CHARS = 30;
 const TITLE_CHARS = 60;
 const VERBS = ["show", "run", "pause", "resume", "delete", "remove"] as const;
@@ -144,7 +147,7 @@ function itemView(item: Scheduled, f: Format, note?: string): View {
 		].join("\n\n"),
 		rows: [
 			[
-				...(busyOf(item) ? [] : [button("▶️ Run now", "run")]),
+				busyOf(item) ? button("🔄 Refresh", "show") : button("▶️ Run now", "run"),
 				...(repeats(item) ? [paused ? button("Resume", "resume") : button("⏸ Pause", "pause")] : []),
 			],
 			[button("Delete", "delete"), { label: "‹ All", data: "tg-jobs:list:0", typed: "/jobs" }],
@@ -173,12 +176,13 @@ function render(view: View, rich: boolean): string {
 	return [view.text, ...rows.map((row) => `<tg-button-row>${row.map(tag).join("")}</tg-button-row>`)].join("\n\n");
 }
 
-type Draw = (f: Format) => View;
+/** What to show; `item` is the job or routine it is about, as it was when drawn. */
+type Screen = { readonly draw: (f: Format) => View; readonly item?: Scheduled };
 
-async function list({ rt, conversation, chatId }: Place, page = 0, note?: string): Promise<Draw> {
+async function list({ rt, conversation, chatId }: Place, page = 0, note?: string): Promise<Screen> {
 	const items = await scheduled(rt.harness, conversation.id);
 	const others = await elsewhere(rt.harness, chatId, conversation.id);
-	return (f) => listView(items, others, page, f, note);
+	return { draw: (f) => listView(items, others, page, f, note) };
 }
 
 async function find(place: Place, wanted: string): Promise<Scheduled | undefined> {
@@ -186,51 +190,51 @@ async function find(place: Place, wanted: string): Promise<Scheduled | undefined
 	return items.find((item) => item.ref === wanted) ?? items.find((item) => item.name === wanted);
 }
 
-async function show(place: Place, ref: string, note?: string): Promise<Draw> {
-	const item = await find(place, ref);
-	if (item === undefined) return list(place, 0, note ?? "That one is no longer there.");
-	return (f) => itemView(item, f, note);
-}
-
 const REFUSED = { busy: "It is already running.", gone: "That one is no longer there." };
 
-/** Do what was tapped or typed and say what to show; `task` is a run to wait for. */
-async function act(place: Place, verb: Verb, item: Scheduled, key: string): Promise<{ draw: Draw; task?: TaskId }> {
+async function show(place: Place, ref: string, note?: string): Promise<Screen> {
+	const item = await find(place, ref);
+	if (item === undefined) return list(place, 0, REFUSED.gone);
+	return { draw: (f) => itemView(item, f, note), item };
+}
+
+/** Do what was tapped or typed and say what to show. */
+async function act(place: Place, verb: Verb, item: Scheduled, key: string): Promise<Screen> {
 	const { rt, conversation } = place;
 	const id = conversation.id;
 	if (verb !== "show" && verb !== "delete") rt.log.info("jobs_command", { verb, ref: item.ref, conversation: id });
 	switch (verb) {
 		case "run": {
-			const started = await runNow(rt.harness, rt.registry(), rt.deliver, id, item, key);
-			if (started.result !== "started") return { draw: await show(place, item.ref, REFUSED[started.result]) };
-			if (started.task !== undefined) return { draw: await show(place, item.ref), task: started.task };
-			return { draw: await show(place, item.ref, "Started: the assistant answers in this chat.") };
+			const result = await runNow(rt.harness, rt.registry(), rt.deliver, id, item, key);
+			if (result !== "started") return show(place, item.ref, REFUSED[result]);
+			const note = item.kind === "routine" ? "Started: the assistant answers in this chat." : undefined;
+			return show(place, item.ref, note);
 		}
 		case "pause":
 		case "resume": {
 			const done = await setPaused(rt.harness, id, item, verb === "pause");
-			return { draw: await show(place, item.ref, done ? undefined : "A routine that comes once cannot be paused.") };
+			return show(place, item.ref, done ? undefined : "A routine that comes once cannot be paused.");
 		}
 		case "delete":
 			return { draw: (f) => confirmView(item, f) };
 		case "remove":
 			await removeScheduled(rt.harness, id, item);
-			return { draw: await list(place, 0, "Deleted.") };
+			return list(place, 0, "Deleted.");
 		default:
-			return { draw: await show(place, item.ref) };
+			return show(place, item.ref);
 	}
 }
 
-/** What each menu message shows, so a finished run does not replace what the owner moved on to. In memory only. */
-const showing = new WeakMap<ChannelRuntime, Map<string, string>>();
+/** The run each menu message follows, until the owner moves on to something else there. In memory only. */
+const showing = new WeakMap<ChannelRuntime, Map<string, object>>();
 
-function screens(rt: ChannelRuntime): Map<string, string> {
-	const known = showing.get(rt) ?? new Map<string, string>();
+function screens(rt: ChannelRuntime): Map<string, object> {
+	const known = showing.get(rt) ?? new Map<string, object>();
 	showing.set(rt, known);
 	return known;
 }
 
-async function edit(rt: ChannelRuntime, address: MessageAddress, draw: Draw): Promise<void> {
+async function edit(rt: ChannelRuntime, address: MessageAddress, { draw }: Screen): Promise<void> {
 	const text = render(draw(rt.rich ? RICH : PLAIN), rt.rich);
 	await rt.port
 		.editMessageText(address.chatId, address.messageId, text, rt.rich ? { rich: true } : {})
@@ -239,30 +243,52 @@ async function edit(rt: ChannelRuntime, address: MessageAddress, draw: Draw): Pr
 		});
 }
 
-/** Show the result once the run ends. Not tracked: a shutdown must not wait for a script. */
-function follow(place: Place, address: MessageAddress, ref: string, task: TaskId): void {
+/** After a run that left no job behind: did it end by itself, or was the job removed meanwhile? */
+async function ended({ rt }: Place, job: Job, task: number): Promise<string> {
+	const { state } = await rt.harness.waitForTask(task as TaskId, BG);
+	const done = job.once && state.outcome.status === "completed";
+	return done ? "It ran and found what it was for, so it is done and gone." : "It was removed while it ran.";
+}
+
+/** Wait for a run to end; false when the menu stopped showing it first. */
+async function runOver(place: Place, ref: string, busy: number, current: () => boolean): Promise<boolean> {
+	while (current()) {
+		const item = await find(place, ref);
+		if (item?.kind !== "job" || item.job.busy !== busy) return true;
+		await new Promise((resolve) => setTimeout(resolve, FOLLOW_MS).unref());
+	}
+	return false;
+}
+
+/**
+ * A menu that shows a running job shows the result once that run ends, whoever started it, unless the owner moved on.
+ * Not tracked: a shutdown must not wait for a script. After a restart, the Refresh button does it.
+ */
+function follow(place: Place, address: MessageAddress, { item }: Screen): void {
+	if (item?.kind !== "job" || item.job.busy === undefined) return;
 	const { rt } = place;
-	const screen = `${address.chatId}:${address.messageId}`;
-	const token = `run:${ref}:${task}`;
-	screens(rt).set(screen, token);
+	const { ref, job } = item;
+	const { busy } = item.job;
+	const key = `${address.chatId}:${address.messageId}`;
+	const token = {};
+	screens(rt).set(key, token);
+	const current = () => screens(rt).get(key) === token;
 	const finished = async () => {
-		await rt.harness.waitForTask(task, BG);
-		if (screens(rt).get(screen) !== token) return;
-		screens(rt).delete(screen);
+		if (!(await runOver(place, ref, busy, current))) return;
 		const left = await find(place, ref);
-		await edit(
-			rt,
-			address,
-			left ? (f) => itemView(left, f) : await list(place, 0, "It ran. Its work is done, so it is gone."),
-		);
+		const next = left === undefined ? await list(place, 0, await ended(place, job, busy)) : await show(place, ref);
+		if (!current()) return;
+		screens(rt).delete(key);
+		await edit(rt, address, next);
+		follow(place, address, next);
 	};
 	void finished().catch((error: unknown) => {
-		rt.log.debug("jobs_follow_ended", { chat: address.chatId, error: String(error) });
+		rt.log.debug("jobs_follow_ended", { chat: address.chatId, error: errorSummary(error) });
 	});
 }
 
 /** With buttons; when Telegram refuses the rich message, as commands to type. */
-async function send(scope: MessageScope, draw: Draw): Promise<number | undefined> {
+async function send(scope: MessageScope, { draw }: Screen): Promise<number | undefined> {
 	const { rt, chatId } = scope;
 	if (rt.rich) {
 		try {
@@ -290,9 +316,9 @@ export async function runJobs(scope: MessageScope, args: string): Promise<void> 
 	const item = name === "" ? undefined : await find(scope, name);
 	if (item === undefined) return reply(scope, `There is no job or routine "${truncate(wanted, 60)}". Send /jobs.`);
 	// Typing the whole command is the confirmation; there is no button to press where messages are plain.
-	const { draw, task } = await act(scope, verb === "delete" ? "remove" : (verb as Verb), item, scope.key);
-	const messageId = await send(scope, draw);
-	if (task !== undefined && messageId !== undefined) follow(scope, { ...scope, messageId }, item.ref, task);
+	const screen = await act(scope, verb === "delete" ? "remove" : (verb as Verb), item, scope.key);
+	const messageId = await send(scope, screen);
+	if (messageId !== undefined) follow(scope, { ...scope, messageId }, screen);
 }
 
 /** A button of the menu, or false when the tap is something else. A redelivered tap does nothing twice. */
@@ -318,8 +344,8 @@ export async function jobsTap(
 		await edit(rt, address, await list(place, 0, REFUSED.gone));
 		return true;
 	}
-	const { draw, task } = await act(place, verb as Verb, item, key);
-	await edit(rt, address, draw);
-	if (task !== undefined) follow(place, address, item.ref, task);
+	const screen = await act(place, verb as Verb, item, key);
+	await edit(rt, address, screen);
+	follow(place, address, screen);
 	return true;
 }
