@@ -21,12 +21,17 @@ export const RICH: Format = {
 	},
 	link: (url) => `<a href="${escapeAttribute(url.replaceAll("$", "%24"))}">Open the page</a>`,
 };
+/** Telegram makes links of addresses, @names and /commands by itself; an invisible word joiner stops it. */
+const inert = (value: string): string => value.replace(/[@/#$](?=\w)|\.(?=\p{L})|:(?=\/)/gu, "$&\u2060");
 export const PLAIN: Format = {
-	text: (value) => value,
-	bold: (value) => value,
+	text: inert,
+	bold: inert,
 	block: (value) => value,
 	link: (url) => url,
 };
+
+/** How to send a rendered view: nothing in it becomes a link by itself. */
+export const RICH_VIEW = { rich: true, literal: true } as const;
 
 export function render(view: View, rich: boolean): string {
 	const rows = view.rows.filter((row) => row.length > 0);

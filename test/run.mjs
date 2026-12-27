@@ -151,9 +151,9 @@ try {
 		assert.match(page.text, /Welcome back, Isaac/);
 	});
 	await step("gives watch scripts a browser from anywhere in the workspace", async () => {
-		const code = 'import { watch } from "feather-watch"; await watch(async ({ open, text }) => { await open("data:text/html,<b>42</b>"); return { found: true, now: await text("b") }; });';
-		const [read] = await script([["bash", { command: `mkdir -p /workspace/scripts/w && cd /workspace/scripts/w && printf %s '${code}' > check.mjs && node check.mjs` }]]);
-		assert.match(read.text, /\{"found":true,"now":"42"\}/);
+		const code = 'import { watch } from "/opt/feather/watch.mjs"; await watch(async ({ open, price }) => { await open("data:text/html,<b></b><script>setTimeout(()=>document.querySelector(`b`).textContent=`$42`,900)</script>"); return { found: true, now: String(await price("b")) }; });';
+		const [read] = await script([["bash", { command: `mkdir -p /workspace/scripts/w && cd /workspace/scripts/w && printf %s '${code}' > check.mjs && node check.mjs && npm prefix` }]]);
+		assert.match(read.text, /\{"found":true,"now":"42"\}\s+\/workspace\/scripts\/w/);
 	});
 
 	await step("reconnects to a rebuilt sandbox and keeps its files", async () => {

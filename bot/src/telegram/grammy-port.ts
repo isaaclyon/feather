@@ -36,12 +36,7 @@ export function createGrammyPort(options: GrammyPortOptions): TelegramPort {
 							...replyExtra(o),
 							...(keyboard.length === 0 ? {} : { reply_markup: { inline_keyboard: keyboard } }),
 						};
-						const sent = await pick(o).sendRichMessage(
-							chatId,
-							{ markdown: escapeDollars(markdown) },
-							extra,
-							grammySignal(signal),
-						);
+						const sent = await pick(o).sendRichMessage(chatId, richContent(markdown, o), extra, grammySignal(signal));
 						return sent.message_id;
 					})
 				: guard(
@@ -50,7 +45,7 @@ export function createGrammyPort(options: GrammyPortOptions): TelegramPort {
 					),
 		editMessageText: (chatId, messageId, text, o, signal) =>
 			guard("editMessageText", async () => {
-				const { content, extra } = o.rich === true ? richEdit(text) : textEdit(text, o);
+				const { content, extra } = o.rich === true ? richEdit(text, o) : textEdit(text, o);
 				await pick(o).editMessageText(chatId, messageId, content, extra, grammySignal(signal));
 			}),
 		deleteMessages: (chatId, messageIds, signal) =>
@@ -110,10 +105,14 @@ export function grammySignal(signal: AbortSignal | undefined): GrammySignal {
 	return signal as unknown as GrammySignal;
 }
 
+function richContent(markdown: string, { literal }: SendOptions) {
+	return { markdown: escapeDollars(markdown), ...(literal === true ? { skip_entity_detection: true } : {}) };
+}
+
 /** An edit always sends its keyboard: without buttons it takes the old one away. */
-function richEdit(text: string) {
+function richEdit(text: string, options: SendOptions) {
 	const { markdown, keyboard } = liftKeyboard(text);
-	return { content: { markdown: escapeDollars(markdown) }, extra: { reply_markup: { inline_keyboard: keyboard } } };
+	return { content: richContent(markdown, options), extra: { reply_markup: { inline_keyboard: keyboard } } };
 }
 
 function textEdit(text: string, options: SendOptions) {

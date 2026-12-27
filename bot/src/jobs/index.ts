@@ -223,9 +223,10 @@ export function createJobsExtension(options: JobsOptions): Extension {
 				parameters: WATCH_PARAMETERS,
 				replay: "safe",
 				execute: async (args, api, context) => {
-					const text = await startWatch(args, api, context, options, (name, job, notice) =>
-						create(api, context, name, job, notice),
-					);
+					const text = await startWatch(args, api, context, options, {
+						mine: async (madeBy) => (await jobs(api, context)).items.find(([, job]) => job.madeBy === madeBy)?.[1],
+						create: (name, job, notice) => create(api, context, name, job, notice),
+					});
 					return { output: [{ type: "text", text }] };
 				},
 			}),

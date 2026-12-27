@@ -9,6 +9,8 @@ export type SendOptions = {
 	readonly silent?: boolean;
 	/** The text is rich Markdown sent as a rich message (`sendRichMessage`, `rich_message` edits). */
 	readonly rich?: boolean;
+	/** With `rich`: only what is marked up as a link is one, for text from websites and scripts. */
+	readonly literal?: boolean;
 	/** Reply to this message of the chat (sent anyway if it is gone). */
 	readonly replyTo?: number;
 	/** Open a reply to this message in the user's app, with this hint in the empty field. */

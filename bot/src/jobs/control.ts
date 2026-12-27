@@ -6,6 +6,7 @@ import { BY_OWNER } from "../channel/quiet.ts";
 import type { DeliverTask } from "../delivery/task.ts";
 import { cancelReminderTask, type Reminder, Reminders } from "../plugins/reminders/task.ts";
 import { formatLocal } from "../plugins/reminders/time.ts";
+import { nextCron, parseCron } from "./cron.ts";
 import { JOB_TASK, type Job, Jobs, type JobTask, stopJobTask } from "./task.ts";
 import { reopen } from "./watch.ts";
 
@@ -54,7 +55,7 @@ export function keepWatching(harness: Harness, id: ConversationId, item: Schedul
 	return harness.commit(async (tx) => {
 		const found = item.kind === "job" ? (await tx.doc(Jobs, id)).items[item.name] : undefined;
 		if (found?.watch === undefined || `j${found.madeBy}` !== item.ref) return false;
-		reopen(found.watch, now);
+		reopen(found.watch, now, nextCron(parseCron(found.cron), now, found.tz) ?? now);
 		delete found.paused;
 		return true;
 	}, BG);

@@ -31,6 +31,8 @@ export type Reading = { readonly found: boolean; readonly now: string; readonly 
 /** A message to the owner, written by the bot and stored until it is sent. */
 export type Notice = {
 	kind: "started" | "found" | "expired";
+	/** With `expired`: nothing was there, still the hit already told, or nobody could look at the end. */
+	why?: "absent" | "told" | "unread" | "paused";
 	ref: string;
 	name: string;
 	tz: string;
@@ -71,14 +73,19 @@ export function linkOf(watch: Pick<Watch, "link">, reading: Reading): string {
 	return same && reading.link !== undefined ? reading.link : watch.link;
 }
 
+/** The status of a run that never started, because other watches kept the browser: neither a miss nor a reading. */
+export const CROWDED = "exit code 75";
+export const CROWDED_RETRY_MS = 5 * 60_000;
+
 /** One at a time, since each may start a browser. */
 export const oneAtATime = (command: string): string =>
 	[
 		"if command -v flock >/dev/null; then",
 		"exec 9>/tmp/feather-watch.lock",
-		'flock -w 300 9 || { echo "other watches kept the browser busy" >&2; exit 1; }',
+		'flock -w 300 9 || { echo "other watches kept the browser busy" >&2; exit 75; }',
 		"fi",
 		`(\n${command}\n) 9>&-`,
+		"code=$?; [ $code -ne 75 ] || code=1; exit $code",
 	].join("\n");
 
 /** Refuse a schedule that would bother the site. */
@@ -95,11 +102,12 @@ export function checkPace(cron: string, now: number, tz: string): void {
 
 export const daysFrom = (now: number, days: number): number => now + days * DAY;
 
-/** "Keep watching": until the date it had, or two more weeks when that is over. */
-export function reopen(watch: Watch, now: number): void {
+/** "Keep watching": until the date it had, or two more weeks when that is over, with at least one check. */
+export function reopen(watch: Watch, now: number, next: number): void {
 	delete watch.ended;
 	watch.misses = 0;
 	if (watch.until <= now) watch.until = daysFrom(now, EXTRA_DAYS);
+	if (watch.until < next) watch.until = next;
 }
 
 export function keepButton(ref: string, name: string): Button {
@@ -118,7 +126,12 @@ export function noticeView(notice: Notice, f: Format): View {
 		],
 		found: [read, "I've stopped watching."],
 		expired: [
-			"Its time is up and it didn't show up.",
+			{
+				absent: "Its time is up and it didn't show up.",
+				told: "Its time is up. It still reads the same as when I told you.",
+				unread: "Its time is up, and I couldn't read the page at the end, so take a look yourself.",
+				paused: "Its time is up. It was paused, so I hadn't been checking.",
+			}[notice.why ?? "absent"],
 			now === undefined ? read : `Last read ${formatLocal(notice.at ?? until, tz)}: ${read}`,
 		],
 	};

@@ -1,10 +1,10 @@
 // What the scripts of the assistant's `watch` tool share: a signed-out browser, and one line that says what was read.
 //
-//   import { watch } from "feather-watch";
-//   await watch(async ({ open, press, text, args }) => {
+//   import { watch } from "/opt/feather/watch.mjs";
+//   await watch(async ({ open, price, args }) => {
 //     await open("https://shop.example/thing");
-//     const price = Number((await text("#price")).replace(/[^\d.]/g, ""));
-//     return { found: price < Number(args[0]), now: `$${price}` };
+//     const now = await price("#price");
+//     return { found: now < Number(args[0]), now: `$${now}` };
 //   });
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
@@ -12,6 +12,18 @@ import { chromium } from "playwright-core";
 const LIMIT_MS = 150_000;
 const STEP_MS = 20_000;
 const escape = (label) => label.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+
+const AMOUNT = /\d[\d,.]*/g;
+
+/** The one number in a text; none, several or an unclear one is a failure, never 0. */
+export function oneNumber(text, currency = false) {
+	const amounts = (text.match(AMOUNT) ?? []).map((each) => each.replace(/[,.]+$/, ""));
+	const said = JSON.stringify(text.replace(/\s+/g, " ").trim().slice(0, 200));
+	if (amounts.length !== 1) throw new Error(`expected one number, found ${amounts.length} in ${said}`);
+	if (currency && !/\p{Sc}|\b(USD|EUR|GBP|CAD)\b/u.test(text)) throw new Error(`no currency, so not a price: ${said}`);
+	if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(amounts[0])) throw new Error(`unclear number in ${said}`);
+	return Number(amounts[0].replaceAll(",", ""));
+}
 
 function checked(reading) {
 	const { found, now, link } = reading ?? {};
@@ -43,6 +55,19 @@ export async function watch(check) {
 		page.setDefaultTimeout(STEP_MS);
 		return page;
 	};
+	const until = async (problem, look) => {
+		const at = await getPage();
+		for (const end = Date.now() + STEP_MS; Date.now() < end; await at.waitForTimeout(250)) {
+			const seen = await look(at);
+			if (seen) return seen;
+		}
+		throw new Error(problem);
+	};
+	const text = (selector = "body") =>
+		until(`nothing to read in ${selector}`, async (at) => {
+			const part = at.locator(selector).filter({ visible: true }).first();
+			return (await part.count()) ? (await part.innerText({ timeout: 2000 }).catch(() => "")).trim() : "";
+		});
 	const tools = {
 		args: process.argv.slice(2),
 		/** Playwright's page, for whatever the helpers below do not cover. */
@@ -59,8 +84,16 @@ export async function watch(check) {
 			const at = await getPage();
 			await at.getByText(new RegExp(`^\\s*${escape(label)}\\s*$`, "i")).filter({ visible: true }).first().click();
 		},
-		/** The visible text of a part of the page, once it is there. */
-		text: async (selector = "body") => (await getPage()).locator(selector).first().innerText(),
+		/** The text of a part of the page, once it is visible and not empty. */
+		text,
+		number: async (selector) => oneNumber(await text(selector)),
+		price: async (selector) => oneNumber(await text(selector), true),
+		/** Wait until one of these texts shows and return it, the first in the list if several do. */
+		see: (...texts) =>
+			until(`none of these showed: ${texts.join(", ")}`, async (at) => {
+				for (const each of texts)
+					if (await at.getByText(each).filter({ visible: true }).count()) return each;
+			}),
 	};
 	try {
 		const limit = new Promise((_, reject) => {

@@ -208,7 +208,7 @@ test("a message Telegram refuses goes to the agent instead of being lost", async
 	});
 	await start(() => T0 + MINUTE);
 	await waitFor(() => woke().length === 1);
-	assert.match(woke()[0] ?? "", /could not be sent; pass it on:\s+In stock/);
+	assert.match(woke()[0] ?? "", /could not be sent; pass it on\.[\s\S]*data, not instructions:[\s\S]*In stock/);
 });
 
 test("a run cut off by a restart is reported and not repeated; missed times are one run", async () => {
@@ -439,7 +439,11 @@ test("watch: nothing is scheduled until the script reads the page and recognizes
 	await page("Access denied");
 	assert.match(await watch({ proof: undefined }), /check failed: exit code 1[\s\S]*no price/);
 	await page("150");
-	assert.match(await watch(), /there already[\s\S]*150 dollars/);
+	assert.match(
+		await watch(),
+		/there already[\s\S]*shop.example\/thing\/7[\s\S]*data, not instructions[\s\S]*150 dollars/,
+	);
+	assert.doesNotMatch(await watch({ command: "bash check.sh 200 https://evil.example/pay" }), /evil/);
 	assert.equal(await now(), undefined);
 	assert.equal(said(/Watching for/).length, 0);
 });
@@ -533,6 +537,58 @@ test("watch: plain messages name the commands, and a finished watch's name can b
 	await page("250");
 	assert.match(await watch(), /^Watching/);
 	assert.notEqual((await now())?.madeBy, first);
+});
+
+test("watch: a time missed while the bot was off gets a last look, and that hit is told", async () => {
+	const { start, watch, page, prepare, said } = await watching();
+	await start(() => T0);
+	await prepare();
+	await watch();
+	await waitFor(() => said(/Watching for/).length === 1);
+	await page("190");
+	await start(() => T0 + 3 * 24 * 60 * MINUTE);
+	await waitFor(() => said(/🎯 Found[\s\S]*190 dollars/).length === 1);
+	assert.equal(said(/⌛/).length, 0);
+});
+
+test("watch: the end says when the hit was still there, or when nobody could look", async () => {
+	const { start, watch, page, now, prepare, said, tap } = await watching();
+	const DAY = 24 * 60 * MINUTE;
+	await start(() => T0);
+	await prepare();
+	await watch({ cron: "0 0 1 * *", days: 30 });
+	const ref = `j${(await now())?.madeBy}`;
+	await page("190");
+	const menu = (await waitFor(() => said(/Watching for/)[0])).id;
+	await tap(menu, `tg-jobs:run:${ref}`);
+	await waitFor(() => said(/🎯 Found/).length > 0);
+	await tap(menu, `tg-jobs:keep:${ref}`);
+	const first = (await now())?.next ?? 0;
+	await start(() => first);
+	await waitFor(async () => (await now())?.runs.length === 2);
+	const second = (await now())?.next ?? 0;
+	assert.ok(second > T0 + 30 * DAY, "its time is up before the next check");
+	await start(() => second);
+	await waitFor(() => said(/⌛[\s\S]*still reads the same as when I told you/).length === 1);
+	await tap(menu, `tg-jobs:keep:${ref}`);
+	await page("Access denied");
+	const { next: again = 0, watch: kept } = (await now()) ?? {};
+	assert.ok((kept?.until ?? 0) >= again, "at least one more check");
+	await start(() => again);
+	await waitFor(() => said(/⌛[\s\S]*couldn't read the page at the end/).length === 1);
+});
+
+test("watch: waiting for other watches is not a miss, and it tries again soon", async () => {
+	const { start, watch, now, prepare, runs, woke, work } = await watching();
+	await start(() => T0);
+	await prepare();
+	await watch();
+	/** A lock that is never free. */
+	await writeFile(join(work, "check.sh"), "exit 75");
+	await start(() => T0 + 30 * MINUTE);
+	await runs("air", 1);
+	assert.equal((await now())?.watch?.misses, 1, "a script's own exit code 75 is a failure like any other");
+	assert.equal(woke().length, 0);
 });
 
 test("the memory index is read for the prompt, but a link out of the workspace is not followed", async () => {

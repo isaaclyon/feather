@@ -21,7 +21,7 @@ import { errorSummary } from "../../runtime/log.ts";
 import { TelegramApiError, telegramErrorSummary } from "../../telegram/errors.ts";
 import { type ChatAddress, topic } from "../docs.ts";
 import { recordKey } from "../intake.ts";
-import { type Button, type Format, PLAIN, RICH, render, type View } from "../menu.ts";
+import { type Button, type Format, PLAIN, RICH, RICH_VIEW, render, type View } from "../menu.ts";
 import { type ChannelRuntime, type MessageScope, reply } from "../scope.ts";
 
 const PER_PAGE = 8;
@@ -251,7 +251,7 @@ function screens(rt: ChannelRuntime): Map<string, object> {
 async function edit(rt: ChannelRuntime, address: MessageAddress, { draw }: Screen): Promise<void> {
 	const text = render(draw(rt.rich ? RICH : PLAIN), rt.rich);
 	await rt.port
-		.editMessageText(address.chatId, address.messageId, text, rt.rich ? { rich: true } : {})
+		.editMessageText(address.chatId, address.messageId, text, rt.rich ? RICH_VIEW : {})
 		.catch((error: unknown) => {
 			rt.log.warn("jobs_menu_edit_failed", { chat: address.chatId, ...telegramErrorSummary(error) });
 		});
@@ -306,7 +306,7 @@ async function send(scope: MessageScope, { draw }: Screen): Promise<number | und
 	const { rt, chatId } = scope;
 	if (rt.rich) {
 		try {
-			const options = { ...topic(scope.threadId), replyTo: scope.messageId, rich: true };
+			const options = { ...topic(scope.threadId), replyTo: scope.messageId, ...RICH_VIEW };
 			return await rt.port.sendMessage(chatId, render(draw(RICH), true), options);
 		} catch (error) {
 			rt.log.warn("jobs_menu_failed", { chat: chatId, ...telegramErrorSummary(error) });
