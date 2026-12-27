@@ -7,6 +7,7 @@ import type { DeliverTask } from "../delivery/task.ts";
 import { cancelReminderTask, type Reminder, Reminders } from "../plugins/reminders/task.ts";
 import { formatLocal } from "../plugins/reminders/time.ts";
 import { JOB_TASK, type Job, Jobs, type JobTask, stopJobTask } from "./task.ts";
+import { reopen } from "./watch.ts";
 
 /** A job or a routine; `ref` is short and never reused, so an old button cannot reach a newer job of the same name. */
 export type Scheduled =
@@ -14,7 +15,7 @@ export type Scheduled =
 	| { readonly kind: "routine"; readonly ref: string; readonly name: string; readonly routine: Reminder };
 
 export const pausedOf = (item: Scheduled): boolean =>
-	(item.kind === "job" ? item.job.paused : item.routine.paused) === true;
+	(item.kind === "job" ? item.job.paused || item.job.watch?.ended !== undefined : item.routine.paused) === true;
 export const nextOf = (item: Scheduled): number => (item.kind === "job" ? item.job.next : item.routine.next);
 
 /** Everything scheduled in a conversation, the soonest first and what is paused last. */
@@ -47,6 +48,17 @@ async function stored(tx: Tx, id: ConversationId, item: Scheduled): Promise<{ pa
 
 /** Whether it comes again; a routine set for one time cannot be paused. */
 export const repeats = (item: Scheduled): boolean => item.kind === "job" || item.routine.every !== undefined;
+
+/** "Keep watching" under an alert, or once its time was up; false when it is gone. */
+export function keepWatching(harness: Harness, id: ConversationId, item: Scheduled, now: number): Promise<boolean> {
+	return harness.commit(async (tx) => {
+		const found = item.kind === "job" ? (await tx.doc(Jobs, id)).items[item.name] : undefined;
+		if (found?.watch === undefined || `j${found.madeBy}` !== item.ref) return false;
+		reopen(found.watch, now);
+		delete found.paused;
+		return true;
+	}, BG);
+}
 
 /** Pause or resume; false when it is gone or comes only once. */
 export async function setPaused(

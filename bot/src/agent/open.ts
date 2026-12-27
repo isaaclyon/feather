@@ -119,6 +119,7 @@ export async function openAgent(config: Config, deps: OpenAgentDeps = {}): Promi
 	const registry = createRegistry();
 	const channel = createTelegramChannel({
 		registry: () => registry.snapshot(),
+		now,
 		...delivery,
 		hooks,
 		botToken: config.botToken,
@@ -161,6 +162,7 @@ export async function openAgent(config: Config, deps: OpenAgentDeps = {}): Promi
 			harness: () => harness,
 			now,
 			tz: ownerZone(env),
+			rich: channel.rich,
 		}),
 	);
 	const startLanes = prepareLanes(env, registry, { piWorkdir: config.workdir, log, activity: laneBot.activity });

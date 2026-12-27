@@ -1,8 +1,9 @@
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import type { Conversation, TaskId } from "@earendil-works/pi-durable";
-import { escapeAttribute, escapeHtml, truncate } from "../../format/escape.ts";
+import { truncate } from "../../format/escape.ts";
 import {
 	elsewhere,
+	keepWatching,
 	nextOf,
 	pausedOf,
 	removeScheduled,
@@ -13,12 +14,14 @@ import {
 	setPaused,
 } from "../../jobs/control.ts";
 import type { Job, Run } from "../../jobs/task.ts";
+import { keepButton, type Watch } from "../../jobs/watch.ts";
 import type { Every } from "../../plugins/reminders/time.ts";
 import { formatLocal } from "../../plugins/reminders/time.ts";
 import { errorSummary } from "../../runtime/log.ts";
 import { TelegramApiError, telegramErrorSummary } from "../../telegram/errors.ts";
 import { type ChatAddress, topic } from "../docs.ts";
 import { recordKey } from "../intake.ts";
+import { type Button, type Format, PLAIN, RICH, render, type View } from "../menu.ts";
 import { type ChannelRuntime, type MessageScope, reply } from "../scope.ts";
 
 const PER_PAGE = 8;
@@ -27,29 +30,13 @@ const RUNS_SHOWN = 5;
 const FOLLOW_MS = 500;
 const LABEL_CHARS = 30;
 const TITLE_CHARS = 60;
-const VERBS = ["show", "run", "pause", "resume", "delete", "remove"] as const;
+const VERBS = ["show", "run", "pause", "resume", "delete", "remove", "keep"] as const;
 type Verb = (typeof VERBS)[number];
-const TAP = /^tg-jobs:(list|show|run|pause|resume|delete|remove):(\w+)$/;
-const TYPED = /^(?:(run|pause|resume|delete)\s+)?(\S+)$/;
+const TAP = /^tg-jobs:(list|show|run|pause|resume|delete|remove|keep):(\w+)$/;
+const TYPED = /^(?:(run|pause|resume|delete|keep)\s+)?(\S+)$/;
 
-/** How a view writes text it did not make up: escaped in rich messages, as it is in plain ones. */
-type Format = { text(value: string): string; bold(value: string): string; block(value: string): string };
-type Button = { readonly label: string; readonly data: string; readonly typed: string; readonly style?: string };
-type View = { readonly text: string; readonly rows: readonly (readonly Button[])[] };
 type Place = { readonly rt: ChannelRuntime; readonly conversation: Conversation; readonly chatId: number };
 type MessageAddress = ChatAddress & { readonly messageId: number };
-
-const escapeText = (value: string): string => escapeHtml(value).replace(/[\\`*_[\]|~$]/g, "\\$&");
-const RICH: Format = {
-	text: escapeText,
-	bold: (value) => `<b>${escapeText(value)}</b>`,
-	block: (value) => {
-		const longest = Math.max(2, ...[...value.matchAll(/`+/g)].map(([ticks]) => ticks.length));
-		const fence = "`".repeat(longest + 1);
-		return `${fence}\n${value}\n${fence}`;
-	},
-};
-const PLAIN: Format = { text: (value) => value, bold: (value) => value, block: (value) => value };
 
 const oneLine = (text: string, max: number): string => truncate(text.replace(/\s+/g, " ").trim(), max);
 const titleOf = (item: Scheduled): string =>
@@ -57,8 +44,15 @@ const titleOf = (item: Scheduled): string =>
 const zoneOf = (item: Scheduled): string => (item.kind === "job" ? item.job.tz : item.routine.tz);
 const busyOf = (item: Scheduled): boolean => item.kind === "job" && item.job.busy !== undefined;
 
+function watchMark(job: Job, watch: Watch): string {
+	if (watch.ended !== undefined) return watch.ended.why === "found" ? "🎯" : "⌛";
+	if (job.paused) return "⏸";
+	return watch.misses > 0 ? "⚠️" : "👀";
+}
+
 function mark(item: Scheduled): string {
 	if (busyOf(item)) return "⏳";
+	if (item.kind === "job" && item.job.watch !== undefined) return watchMark(item.job, item.job.watch);
 	if (pausedOf(item)) return "⏸";
 	if (item.kind === "routine") return "🔁";
 	const last = item.job.runs.at(-1);
@@ -67,6 +61,8 @@ function mark(item: Scheduled): string {
 
 function when(item: Scheduled): string {
 	if (busyOf(item)) return "running now";
+	const ended = item.kind === "job" ? item.job.watch?.ended : undefined;
+	if (ended !== undefined) return ended.why === "found" ? "found, no longer watching" : "ended";
 	return pausedOf(item) ? "paused" : `next ${formatLocal(nextOf(item), zoneOf(item))}`;
 }
 
@@ -107,9 +103,21 @@ const everyText = (every: Every | undefined): string =>
 
 const runLine = (run: Run, tz: string): string => `- ${run.ok ? "✅" : "⚠️"} ${formatLocal(run.at, tz)}: `;
 
+function watchLines(job: Job, watch: Watch, f: Format): string[] {
+	const { last, misses } = watch;
+	return [
+		`Looking for: ${f.text(watch.what)}`,
+		...(last === undefined ? [] : [`Last read ${formatLocal(last.at, job.tz)}: ${f.text(last.now)}`]),
+		...(misses === 0 ? [] : [`⚠️ It could not read the page the last ${misses === 1 ? "time" : `${misses} times`}.`]),
+		`Schedule: ${f.text(job.cron)}, until ${formatLocal(watch.until, job.tz)}.`,
+		f.link(watch.link),
+	];
+}
+
 function jobLines(job: Job, f: Format): string[] {
 	const goes = job.notify === "owner" ? "straight to you" : "to the assistant";
 	const last = job.runs.at(-1);
+	if (job.watch !== undefined) return watchLines(job, job.watch, f);
 	return [
 		`Schedule: ${f.text(job.cron)}${job.once ? ", until it first prints something" : ""}. What it prints goes ${goes}.`,
 		f.block(job.command),
@@ -139,6 +147,7 @@ function itemView(item: Scheduled, f: Format, note?: string): View {
 			? jobLines(item.job, f)
 			: [`Repeats: ${everyText(item.routine.every)}. The assistant does this itself:`, f.block(item.routine.text)];
 	const paused = pausedOf(item);
+	const over = item.kind === "job" && item.job.watch?.ended !== undefined;
 	return {
 		text: [
 			...(note === undefined ? [] : [note]),
@@ -148,7 +157,11 @@ function itemView(item: Scheduled, f: Format, note?: string): View {
 		rows: [
 			[
 				busyOf(item) ? button("🔄 Refresh", "show") : button("▶️ Run now", "run"),
-				...(repeats(item) ? [paused ? button("Resume", "resume") : button("⏸ Pause", "pause")] : []),
+				...(over
+					? [keepButton(item.ref, item.name)]
+					: repeats(item)
+						? [paused ? button("Resume", "resume") : button("⏸ Pause", "pause")]
+						: []),
 			],
 			[button("Delete", "delete"), { label: "‹ All", data: "tg-jobs:list:0", typed: "/jobs" }],
 		],
@@ -166,14 +179,6 @@ function confirmView(item: Scheduled, f: Format): View {
 			],
 		],
 	};
-}
-
-function render(view: View, rich: boolean): string {
-	const rows = view.rows.filter((row) => row.length > 0);
-	if (!rich) return [view.text, rows.flatMap((row) => row.map((each) => each.typed)).join("\n")].join("\n\n").trim();
-	const tag = ({ label, data, style }: Button) =>
-		`<tg-button type="callback_data" data="${escapeAttribute(data)}"${style === undefined ? "" : ` style="${style}"`}>${escapeHtml(label)}</tg-button>`;
-	return [view.text, ...rows.map((row) => `<tg-button-row>${row.map(tag).join("")}</tg-button-row>`)].join("\n\n");
 }
 
 /** What to show; `item` is the job or routine it is about, as it was when drawn. */
@@ -198,6 +203,16 @@ async function show(place: Place, ref: string, note?: string): Promise<Screen> {
 	return { draw: (f) => itemView(item, f, note), item };
 }
 
+async function change(place: Place, verb: "pause" | "resume" | "keep", item: Scheduled): Promise<Screen> {
+	const { rt, conversation } = place;
+	if (verb === "keep") {
+		const kept = await keepWatching(rt.harness, conversation.id, item, rt.now().getTime());
+		return show(place, item.ref, kept ? "Watching again. I'll tell you when it changes." : "That is not a watch.");
+	}
+	const done = await setPaused(rt.harness, conversation.id, item, verb === "pause");
+	return show(place, item.ref, done ? undefined : "A routine that comes once cannot be paused.");
+}
+
 /** Do what was tapped or typed and say what to show. */
 async function act(place: Place, verb: Verb, item: Scheduled, key: string): Promise<Screen> {
 	const { rt, conversation } = place;
@@ -211,10 +226,9 @@ async function act(place: Place, verb: Verb, item: Scheduled, key: string): Prom
 			return show(place, item.ref, note);
 		}
 		case "pause":
-		case "resume": {
-			const done = await setPaused(rt.harness, id, item, verb === "pause");
-			return show(place, item.ref, done ? undefined : "A routine that comes once cannot be paused.");
-		}
+		case "resume":
+		case "keep":
+			return change(place, verb, item);
 		case "delete":
 			return { draw: (f) => confirmView(item, f) };
 		case "remove":

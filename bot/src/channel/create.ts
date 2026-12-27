@@ -40,6 +40,8 @@ export type TelegramChannelOptions = {
 	readonly rich?: boolean;
 	readonly log?: Logger;
 	readonly limits?: { readonly downloadBytes?: number; readonly uploadBytes?: number };
+	/** The app's clock; the system's by default. */
+	readonly now?: () => number;
 	/** The app's registry, read when /jobs starts a job. */
 	readonly registry: () => RegistrySnapshot;
 	/** Used by /status for the context window and auth state. */
@@ -242,7 +244,7 @@ class Lifecycle {
 			version: packageVersion(),
 			track: (work) => this.#track(work),
 			onFatal: this.#d.onFatal,
-			now: () => new Date(),
+			now: () => new Date(options.now?.() ?? Date.now()),
 			plugins,
 			staffStopTimeoutMs: options.staffStopTimeoutMs ?? DEFAULT_STOP_WAIT_MS,
 		};

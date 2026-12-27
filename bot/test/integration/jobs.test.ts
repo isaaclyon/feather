@@ -400,6 +400,141 @@ test("/jobs: long lists have pages, and plain messages name the commands to type
 	assert.match((await say("/jobs what is this"))?.text ?? "", /There is no job or routine/);
 });
 
+/** A watch on `page`: found when it holds a number below the argument, unreadable when it holds none. */
+async function watching(config: Record<string, string> = RICH) {
+	const r = await room(config);
+	const script = `n=$(cat page); case "$n" in *[!0-9]*|"") echo "no price" >&2; exit 1;; esac
+[ "$n" -lt "$1" ] && f=true || f=false; echo "{\\"found\\":$f,\\"now\\":\\"$n dollars <b>*\\",\\"link\\":\\"$2\\"}"`;
+	const page = (text: string) => writeFile(join(r.work, "page"), text);
+	const link = "https://shop.example/thing";
+	const watch = (args: Record<string, unknown> = {}) =>
+		r.job({
+			tool: "watch",
+			name: "air",
+			what: "a laptop under 200",
+			command: `bash check.sh 200 ${link}/7`,
+			proof: "bash check.sh 99999",
+			link,
+			cron: "*/30 * * * *",
+			days: 1,
+			...args,
+		});
+	const said = (what: RegExp) => r.port.created(CHAT).filter(({ text }) => what.test(text));
+	const now = async () => (await r.stored()).air;
+	const prepare = async () => {
+		await writeFile(join(r.work, "check.sh"), script);
+		await page("250");
+	};
+	return { ...r, page, watch, said, now, prepare };
+}
+
+test("watch: nothing is scheduled until the script reads the page and recognizes a hit", async () => {
+	const { start, watch, page, now, prepare, said } = await watching();
+	await start(() => T0);
+	await prepare();
+	assert.match(await watch({ proof: "bash check.sh 1" }), /proof must find something, but read: 250 dollars/);
+	assert.match(await watch({ proof: "echo hello" }), /proof failed: its last line is not/);
+	assert.match(await watch({ cron: "*/5 * * * *" }), /at most every 10 minutes/);
+	assert.match(await watch({ link: "javascript:alert(1)" }), /must be a web address/);
+	await page("Access denied");
+	assert.match(await watch({ proof: undefined }), /check failed: exit code 1[\s\S]*no price/);
+	await page("150");
+	assert.match(await watch(), /there already[\s\S]*150 dollars/);
+	assert.equal(await now(), undefined);
+	assert.equal(said(/Watching for/).length, 0);
+});
+
+test("watch: says what it reads now, tells a hit once without the model, and keeps watching on request", async () => {
+	const { start, watch, page, now, prepare, said, runs, tap, say, calls } = await watching();
+	await start(() => T0);
+	await prepare();
+	assert.match(await watch(), /do not repeat/);
+	const [started] = await waitFor(() => (said(/Watching for/).length === 1 ? said(/Watching for/) : undefined));
+	assert.match(
+		started?.text ?? "",
+		/<b>a laptop under 200<\/b>[\s\S]*Right now: 250 dollars &lt;b&gt;\\\*[\s\S]*2026-10-13 08:00/,
+	);
+	assert.doesNotMatch(started?.text ?? "", /couldn't test/);
+	await start(() => T0 + 30 * MINUTE);
+	await runs("air", 1);
+	assert.match((await say("/jobs"))?.text ?? "", /👀 <b>air<\/b>: next/);
+	assert.equal(said(/🎯/).length, 0);
+	await page("190");
+	const before = calls();
+	await start(() => T0 + 60 * MINUTE);
+	const [hit] = await waitFor(() => (said(/🎯 Found/).length === 1 ? said(/🎯 Found/) : undefined));
+	assert.match(hit?.text ?? "", /190 dollars[\s\S]*href="https:\/\/shop.example\/thing\/7"[\s\S]*tg-jobs:keep:/);
+	assert.equal(calls(), before);
+	await page("180");
+	await start(() => T0 + 90 * MINUTE);
+	await waitFor(async () => (await now())?.next === T0 + 120 * MINUTE);
+	assert.equal((await now())?.runs.length, 2, "a finished watch does not run");
+	await page("190");
+	const ref = `j${(await now())?.madeBy}`;
+	assert.match(await tap(hit?.id ?? 0, `tg-jobs:keep:${ref}`), /Watching again/);
+	await start(() => T0 + 120 * MINUTE);
+	await runs("air", 3);
+	assert.equal((await now())?.watch?.ended, undefined, "the same hit is not told twice");
+	await page("170");
+	await start(() => T0 + 150 * MINUTE);
+	await waitFor(() => said(/🎯 Found[\s\S]*170 dollars/).length === 1);
+});
+
+test("watch: a page that cannot be read is told to the agent after three failures in a row", async () => {
+	const { start, watch, page, now, prepare, woke, runs, say } = await watching();
+	await start(() => T0);
+	await prepare();
+	await watch();
+	await page("Access denied");
+	for (let i = 1; i <= 4; i++) {
+		assert.equal(woke().length, i > 3 ? 1 : 0);
+		await start(() => T0 + i * 30 * MINUTE);
+		await runs("air", i);
+		if (i === 3) await waitFor(() => woke().length === 1);
+	}
+	assert.match(woke()[0] ?? "", /could not read its page 3 times in a row \(exit code 1\)/);
+	assert.match((await say("/jobs air"))?.text ?? "", /could not read the page the last 4 times/);
+	await page("250");
+	await start(() => T0 + 150 * MINUTE);
+	await runs("air", 5);
+	assert.equal((await now())?.watch?.misses, 0);
+});
+
+test("watch: its time runs out with a message, two more weeks are a tap away, and it is forgotten after one", async () => {
+	const { start, watch, now, prepare, said, tap } = await watching();
+	const DAY = 24 * 60 * MINUTE;
+	await start(() => T0);
+	await prepare();
+	await watch({ proof: undefined });
+	await waitFor(() => said(/couldn't test what a hit looks like/).length === 1);
+	await start(() => T0 + DAY);
+	const [over] = await waitFor(() => (said(/⌛ Stopped/).length === 1 ? said(/⌛ Stopped/) : undefined));
+	assert.match(over?.text ?? "", /250 dollars/);
+	const ref = `j${(await now())?.madeBy}`;
+	await tap(over?.id ?? 0, `tg-jobs:keep:${ref}`);
+	assert.equal((await now())?.watch?.until, T0 + 15 * DAY);
+	await start(() => T0 + 15 * DAY);
+	await waitFor(() => said(/⌛ Stopped/).length === 1);
+	await start(() => T0 + 23 * DAY);
+	await waitFor(async () => (await now()) === undefined);
+});
+
+test("watch: plain messages name the commands, and a finished watch's name can be used again", async () => {
+	const { start, watch, page, now, prepare, said, say } = await watching({ TELEGRAM_RICH: "never" });
+	await start(() => T0);
+	await prepare();
+	await watch();
+	await waitFor(() => said(/\/jobs delete air/).length === 1);
+	assert.match(await watch(), /already a job air/);
+	await page("190");
+	await say("/jobs run air");
+	await waitFor(() => said(/🎯 Found a laptop under 200[\s\S]*\/jobs keep air/).length === 1);
+	const first = (await now())?.madeBy;
+	await page("250");
+	assert.match(await watch(), /^Watching/);
+	assert.notEqual((await now())?.madeBy, first);
+});
+
 test("the memory index is read for the prompt, but a link out of the workspace is not followed", async () => {
 	const { dir, cleanup } = await tempDir();
 	cleanups.push(cleanup);

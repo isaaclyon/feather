@@ -7,6 +7,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN useradd -m -u 1000 -s /bin/bash -p '*' agent \
 	&& echo 'agent ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/agent \
 	&& install -d -o agent -g agent /keys /workspace && install -d /run/sshd /hostkeys
+# At the root, so scripts anywhere in /workspace can import them.
+RUN npm install --prefix / --no-save --no-package-lock --no-audit --no-fund playwright-core@1.66.1
+COPY feather-watch /node_modules/feather-watch
 COPY sshd_config /etc/ssh/sshd_config
 COPY start.sh /usr/local/bin/start
 ENTRYPOINT ["bash", "/usr/local/bin/start"]

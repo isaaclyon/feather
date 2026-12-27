@@ -15,7 +15,17 @@ import { QUIET_MARK } from "../channel/quiet.ts";
 import { formatLocal, serverZone, validZone } from "../plugins/reminders/time.ts";
 import type { TelegramPort } from "../telegram/port.ts";
 import { nextCron, parseCron } from "./cron.ts";
-import { createJobTask, JOB_TASK, type Job, Jobs, type JobTask, type RunCommand, stopJobTask } from "./task.ts";
+import {
+	createJobTask,
+	JOB_TASK,
+	type Job,
+	Jobs,
+	type JobTask,
+	type Notice,
+	type RunCommand,
+	stopJobTask,
+} from "./task.ts";
+import { startWatch, WATCH_GUIDE, WATCH_PARAMETERS } from "./watch-tool.ts";
 
 const MAX_JOBS = 50;
 const GUIDE = [
@@ -59,6 +69,8 @@ export type JobsOptions = {
 	readonly harness: () => Harness;
 	readonly now: () => number;
 	readonly tz: string;
+	/** Whether the bot's own messages may have buttons. */
+	readonly rich: boolean;
 };
 
 /** Jobs live in the chat's main conversation, also when a helper sets them. */
@@ -84,24 +96,37 @@ async function add(args: Args, api: ToolExecutionApi, context: Context, options:
 	const prompt = args.prompt?.trim() || undefined;
 	if (prompt !== undefined && notify === "owner")
 		throw new Error("prompt is for you: with notify owner the text goes out as printed, so use notify agent");
-	const next = await api.commit(async (tx) => {
+	const once = args.once === true;
+	const job: Job = { command, cron, tz, notify, once, next: due, madeBy, failing: false, runs: [] };
+	if (prompt !== undefined) job.prompt = prompt;
+	const next = await create(api, context, name, job);
+	return `Job ${name} added. First run: ${formatLocal(next, tz)} (${tz}).`;
+}
+
+/** The name of a finished watch is free again. */
+function checkRoom(name: string, known: Job | undefined, count: number): void {
+	if (known !== undefined && known.watch?.ended === undefined)
+		throw new Error(`there is already a job ${name}; remove it first to replace it`);
+	if (known === undefined && count >= MAX_JOBS) throw new Error(`${MAX_JOBS} jobs exist; remove some first`);
+}
+
+/** Store a job and start its task; returns its first time. */
+function create(api: ToolExecutionApi, context: Context, name: string, job: Job, notice?: Notice): Promise<number> {
+	const { madeBy, next: due } = job;
+	return api.commit(async (tx) => {
 		const root = await rootOf(tx, api.conversationId);
 		const doc = await tx.doc(Jobs, root);
 		const known = Object.hasOwn(doc.items, name) ? doc.items[name] : undefined;
 		if (known?.madeBy === madeBy) return known.next; // a rerun after a restart
-		if (known !== undefined) throw new Error(`there is already a job ${name}; remove it first to replace it`);
-		if (Object.keys(doc.items).length >= MAX_JOBS) throw new Error(`${MAX_JOBS} jobs exist; remove some first`);
-		const once = args.once === true;
-		doc.items[name] = { command, cron, tz, notify, once, next: due, madeBy, failing: false, runs: [] };
-		if (prompt !== undefined) doc.items[name].prompt = prompt;
+		checkRoom(name, known, Object.keys(doc.items).length);
+		doc.items[name] = job;
 		await tx.createTask(
 			api.registry.task(JOB_TASK) as unknown as JobTask,
-			{ name, madeBy, due },
+			{ name, madeBy, due, ...(notice === undefined ? {} : { notice }) },
 			{ ownership: { kind: "conversation" }, background: true, conversationId: root },
 		);
 		return due;
 	}, context);
-	return `Job ${name} added. First run: ${formatLocal(next, tz)} (${tz}).`;
 }
 
 async function jobs(
@@ -127,15 +152,22 @@ async function find(args: Args, api: ToolExecutionApi, context: Context) {
 async function list(api: ToolExecutionApi, context: Context): Promise<string> {
 	const { items } = await jobs(api, context);
 	if (items.length === 0) return "No jobs.";
-	return items
-		.map(([name, job]) => {
-			const last = job.runs.at(-1);
-			const ran = last === undefined ? "not run yet" : `last ${formatLocal(last.at, job.tz)}: ${last.status}`;
-			const once = `${job.once ? ", once" : ""}${job.paused ? ", paused by the owner with /jobs" : ""}`;
-			const prompt = job.prompt === undefined ? "" : `\n  prompt: ${job.prompt}`;
-			return `${name}  ${job.cron}  next ${formatLocal(job.next, job.tz)}  ${ran}  → ${job.notify}${once}\n  ${job.command}${prompt}`;
-		})
-		.join("\n");
+	return items.map(([name, job]) => listLine(name, job)).join("\n");
+}
+
+function listLine(name: string, job: Job): string {
+	const last = job.runs.at(-1);
+	const ran = last === undefined ? "not run yet" : `last ${formatLocal(last.at, job.tz)}: ${last.status}`;
+	const once = `${job.once ? ", once" : ""}${job.paused ? ", paused by the owner with /jobs" : ""}`;
+	const prompt = job.prompt === undefined ? "" : `\n  prompt: ${job.prompt}`;
+	const head = `${name}  ${job.cron}  next ${formatLocal(job.next, job.tz)}  ${ran}  → ${job.notify}${once}`;
+	return `${head}\n  ${job.command}${prompt}${watchLine(job)}`;
+}
+
+function watchLine({ watch }: Job): string {
+	if (watch === undefined) return "";
+	const ended = watch.ended === undefined ? "" : `, over (${watch.ended.why}), forgotten a week later`;
+	return `\n  watch: ${watch.what}${ended}`;
 }
 
 async function log(args: Args, api: ToolExecutionApi, context: Context): Promise<string> {
@@ -183,8 +215,22 @@ export function createJobsExtension(options: JobsOptions): Extension {
 					output: [{ type: "text", text: await perform(args, api, context, options) }],
 				}),
 			}),
+			defineTool({
+				name: "watch",
+				description:
+					"Watch a website and have the owner told once when something is there: an opening, a price, stock. " +
+					"Tests the script first, then runs it on a schedule without a model call.",
+				parameters: WATCH_PARAMETERS,
+				replay: "safe",
+				execute: async (args, api, context) => {
+					const text = await startWatch(args, api, context, options, (name, job, notice) =>
+						create(api, context, name, job, notice),
+					);
+					return { output: [{ type: "text", text }] };
+				},
+			}),
 		],
-		sections: [section("jobs", () => GUIDE)],
+		sections: [section("jobs", () => GUIDE), section("watch", () => WATCH_GUIDE)],
 	});
 }
 

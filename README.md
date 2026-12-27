@@ -6,7 +6,8 @@ My personal, self-improving assistant on Telegram. It runs on my own hardware in
 - **Skills:** methods it saved for itself, with scripts where useful, and uses when they fit.
 - **Jobs:** scripts it runs on a cron schedule, for example to watch a website. They use no model calls until there is something to report.
 - **Routines:** work it does itself at a set time, once or repeating. Plain reminders are routines too.
-- **`/jobs`** lists both, with buttons to run one now, see what it last printed, pause it or delete it. No model call is needed for that.
+- **Watches:** "tell me when there's a Saturday opening" or "when it's under $200". It writes a script, shows what it reads right now, messages me once when it's there, and ends by itself. The checks use a signed-out browser and no model calls.
+- **`/jobs`** lists all of them, with buttons to run one now, see what it last printed, pause it or delete it. No model call is needed for that.
 - **Does real work.** It runs code in a Linux sandbox with internet access, and can script its own tools (code mode) for longer jobs.
 - **Uses the web as a person would.** It has a real Chrome that stays signed in, and I can watch or take over from my phone.
 - **Handles credentials carefully.** It can use logins from one 1Password vault without the model seeing the values.
