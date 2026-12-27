@@ -16,7 +16,7 @@ import { CHAT, newFaux, startTestAgent, type TestAgent, tempDir } from "../helpe
 import { sleep, waitFor } from "../helpers/env.ts";
 import { FakeTelegram } from "../helpers/fake-telegram.ts";
 import { textOf, toolCall } from "../helpers/faux-steps.ts";
-import { textUpdate } from "../helpers/updates.ts";
+import { callbackUpdate, textUpdate } from "../helpers/updates.ts";
 
 const TZ = "America/Denver";
 const MINUTE = 60_000;
@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 /** One chat over several bot starts, each with its own clock. The model echoes wakes as `Woke: …`. */
-async function room() {
+async function room(config: Record<string, string> = {}) {
 	const { dir, cleanup } = await tempDir();
 	cleanups.push(cleanup);
 	const port = new FakeTelegram();
@@ -37,6 +37,7 @@ async function room() {
 	const results: string[] = [];
 	let running: TestAgent | undefined;
 	let id = 1;
+	let calls = 0;
 	const stop = async () => {
 		await running?.close();
 		running = undefined;
@@ -46,21 +47,24 @@ async function room() {
 		await stop();
 		const faux = newFaux();
 		const step: FauxResponseFactory = (context) => {
+			calls++;
 			const last = context.messages.at(-1);
 			const text = textOf(last as never);
 			if (last?.role === "toolResult") {
 				results.push(text);
 				return fauxAssistantMessage(`Done ${results.length}`);
 			}
-			if (text.startsWith("[job"))
+			if (/^\[(job|routine)/.test(text))
 				return fauxAssistantMessage(text.includes("over budget") ? "🔇 over budget" : `Woke: ${text}`);
-			return toolCall("job", JSON.parse(text));
+			const { tool = "job", ...args } = JSON.parse(text);
+			return toolCall(tool, args);
 		};
 		faux.setResponses(Array.from({ length: 40 }, () => step));
 		running = await startTestAgent({
 			dir,
 			faux,
 			port,
+			config,
 			deps: { now, pluginEnv: { PI_TIMEZONE: TZ } },
 		});
 		return running;
@@ -79,7 +83,17 @@ async function room() {
 	const runs = (name: string, count: number) =>
 		waitFor(async () => ((await stored())[name]?.runs.length ?? 0) >= count, { what: `${count} runs of ${name}` });
 	const woke = () => port.textsIn(CHAT).filter((text) => text.startsWith("Woke:"));
-	return { port, work, start, stop, job, stored, runs, woke };
+	const say = async (text: string) => {
+		await running?.agent.channel.handleUpdate(textUpdate(CHAT, id++, text));
+		return port.created(CHAT).at(-1);
+	};
+	/** Tap a button of the menu and return what the menu then shows. */
+	const tap = async (menu: number, data: string, queryId?: string) => {
+		const options = queryId === undefined ? {} : { queryId };
+		await running?.agent.channel.handleUpdate(callbackUpdate(CHAT, menu, data, options));
+		return port.messages.get(menu)?.text ?? "";
+	};
+	return { port, work, start, stop, job, stored, runs, woke, say, tap, calls: () => calls };
 }
 
 test("cron: the next time in the owner's wall clock", () => {
@@ -170,6 +184,8 @@ test("only work nobody asked for in chat can be kept quiet", () => {
 	assert.equal(quiet("🔇 nothing new", "[job a, Mon] x", "and what about this?"), false);
 	assert.equal(quiet("Found one", "[job a, Mon] x"), false);
 	assert.equal(quiet("🔇"), false);
+	assert.equal(quiet("🔇 nothing", "[job a, Mon, started by the owner] x"), false, "the owner waits for it");
+	assert.equal(quiet("🔇 nothing", "[job a, Mon] it says, started by the owner] x"), true);
 });
 
 test("notify owner sends the text itself, without a model call; once removes the job", async () => {
@@ -219,6 +235,150 @@ test("removing a job stops its running command", async () => {
 	await sleep(2500);
 	assert.equal(existsSync(join(work, "late")), false);
 	assert.deepEqual(woke(), []);
+});
+
+const RICH = { TELEGRAM_RICH: "auto", PI_PLUGINS: "reminders" };
+
+test("/jobs lists, opens and runs a job now, without a model call and without moving its schedule", async () => {
+	const { start, job, stored, work, say, tap, port, woke, calls } = await room(RICH);
+	await start(() => T0);
+	assert.match((await say("/jobs"))?.text ?? "", /Nothing is scheduled here/);
+	await job({ op: "add", name: "watch", command: "echo x >> ran; cat out", cron: "0 9 * * *" });
+	await writeFile(join(work, "out"), "");
+	const before = calls();
+	const menu = await say("/jobs");
+	assert.ok(menu?.rich);
+	assert.match(menu.text, /🆕 <b>watch<\/b>: next Mon 2026-10-12 09:00/);
+	const ref = `j${(await stored()).watch?.madeBy}`;
+	assert.match(await tap(menu.id, `tg-jobs:show:${ref}`), /It has not run yet/);
+	assert.match(await tap(menu.id, `tg-jobs:run:${ref}`, "same"), /running now/);
+	await waitFor(() => /✅ <b>watch[\s\S]*ok, printed nothing/.test(port.messages.get(menu.id)?.text ?? ""));
+	await tap(menu.id, `tg-jobs:run:${ref}`, "same");
+	await sleep(200);
+	assert.equal(await readFile(join(work, "ran"), "utf8"), "x\n", "a redelivered tap does not run it again");
+	assert.equal((await stored()).watch?.next, T0 + 60 * MINUTE);
+	assert.equal((await stored()).watch?.busy, undefined);
+	assert.equal(calls(), before);
+	await writeFile(join(work, "out"), "a ``` <b>*price*</b> $5");
+	await tap(menu.id, `tg-jobs:run:${ref}`);
+	await waitFor(() => woke().length === 1);
+	assert.match(woke()[0] ?? "", /^Woke: \[job watch, [^\]]*, started by the owner\]/);
+	await waitFor(() => port.messages.get(menu.id)?.text.includes("````\na ``` <b>*price*</b> $5\n````"));
+	await start(() => T0 + 60 * MINUTE);
+	await waitFor(async () => (await stored()).watch?.runs.length === 3, { what: "the scheduled run" });
+});
+
+test("/jobs: a paused job lets its times pass, also over a restart, and can still be run by hand", async () => {
+	const { start, job, stored, runs, say, tap, work } = await room(RICH);
+	await start(() => T0);
+	await job({ op: "add", name: "watch", command: "echo x >> ran", cron: "*/5 * * * *" });
+	const menu = (await say("/jobs"))?.id ?? 0;
+	const ref = `j${(await stored()).watch?.madeBy}`;
+	assert.match(await tap(menu, `tg-jobs:pause:${ref}`), /⏸ <b>watch<\/b>: paused[\s\S]*>Resume</);
+	assert.match(await job({ op: "list" }), /paused by the owner/);
+	await start(() => T0 + 6 * MINUTE);
+	await waitFor(async () => (await stored()).watch?.next === T0 + 10 * MINUTE);
+	assert.equal(existsSync(join(work, "ran")), false);
+	await tap(menu, `tg-jobs:run:${ref}`);
+	await runs("watch", 1);
+	assert.equal((await stored()).watch?.paused, true);
+	assert.match(await tap(menu, `tg-jobs:resume:${ref}`), /next Mon 2026-10-12 08:10/);
+	await start(() => T0 + 10 * MINUTE);
+	await runs("watch", 2);
+});
+
+test("/jobs: runs of one job never overlap, and a finished run does not replace another view", async () => {
+	const { start, job, stored, runs, say, tap, work, port } = await room(RICH);
+	await start(() => T0);
+	await job({ op: "add", name: "slow", command: "echo x >> ran; sleep 3", cron: "*/5 * * * *" });
+	const begun = Date.now();
+	/** The scheduled time comes 1.5 s from now, while the run by hand is under way. */
+	await start(() => T0 + 5 * MINUTE - 1500 + (Date.now() - begun));
+	const menu = (await say("/jobs"))?.id ?? 0;
+	const ref = `j${(await stored()).slow?.madeBy}`;
+	await tap(menu, `tg-jobs:run:${ref}`);
+	await waitFor(() => existsSync(join(work, "ran")));
+	assert.match(await tap(menu, `tg-jobs:run:${ref}`), /already running/);
+	assert.match(await tap(menu, "tg-jobs:list:0"), /Jobs and routines/);
+	await waitFor(async () => (await stored()).slow?.next === T0 + 10 * MINUTE, { what: "the time to pass" });
+	assert.ok((await stored()).slow?.busy, "still running by hand");
+	await runs("slow", 1);
+	await sleep(200);
+	assert.match(port.messages.get(menu)?.text ?? "", /Jobs and routines/);
+	assert.equal(await readFile(join(work, "ran"), "utf8"), "x\n");
+});
+
+test("/jobs: a run by hand cut off by a restart frees the job", async () => {
+	const { start, job, stored, runs, say, tap, work } = await room(RICH);
+	await start(() => T0);
+	await job({ op: "add", name: "slow", command: "echo x >> ran; sleep 30", cron: "0 9 * * *" });
+	const menu = (await say("/jobs"))?.id ?? 0;
+	await tap(menu, `tg-jobs:run:j${(await stored()).slow?.madeBy}`);
+	await waitFor(() => existsSync(join(work, "ran")));
+	await start(() => T0 + MINUTE);
+	await runs("slow", 1);
+	const { slow } = await stored();
+	assert.deepEqual([slow?.busy, slow?.runs[0]?.ok, slow?.next], [undefined, false, T0 + 60 * MINUTE]);
+});
+
+test("/jobs: deleting asks first, stops a run, and an old button does not reach a new job of that name", async () => {
+	const { start, job, stored, say, tap, work } = await room(RICH);
+	await start(() => T0);
+	const add = { op: "add", name: "slow", command: "echo x >> ran; sleep 1; echo y > late", cron: "0 9 * * *" };
+	await job(add);
+	const menu = (await say("/jobs"))?.id ?? 0;
+	const ref = `j${(await stored()).slow?.madeBy}`;
+	await tap(menu, `tg-jobs:run:${ref}`);
+	await waitFor(() => existsSync(join(work, "ran")));
+	assert.match(await tap(menu, `tg-jobs:delete:${ref}`), /Delete <b>slow<\/b>\?[\s\S]*Yes, delete/);
+	assert.ok((await stored()).slow);
+	assert.match(await tap(menu, `tg-jobs:remove:${ref}`), /Deleted\.[\s\S]*Nothing is scheduled/);
+	await sleep(1200);
+	assert.equal(existsSync(join(work, "late")), false);
+	await job(add);
+	assert.match(await tap(menu, `tg-jobs:remove:${ref}`), /no longer there/);
+	assert.ok((await stored()).slow);
+});
+
+test("/jobs: routines are listed, started, paused and deleted too", async () => {
+	const { start, job, say, tap, woke } = await room(RICH);
+	await start(() => T0);
+	await job({ tool: "routine", op: "add", text: "Say <hi> *now*", in: 5, every: "daily" });
+	await job({ tool: "routine", op: "add", text: "Only once", in: 60 });
+	const menu = await say("/jobs");
+	assert.match(menu?.text ?? "", /🔁 <b>Say &lt;hi&gt; \\\*now\\\*<\/b>: next Mon 2026-10-12 08:05/);
+	const [daily = "", once = ""] = [...(menu?.text ?? "").matchAll(/tg-jobs:show:(r\d+)/g)].map((match) => match[1]);
+	const id = menu?.id ?? 0;
+	assert.doesNotMatch(await tap(id, `tg-jobs:show:${once}`), /Pause/);
+	assert.match(await tap(id, `tg-jobs:run:${daily}`), /Started/);
+	await waitFor(() => woke().length === 1);
+	assert.match(woke()[0] ?? "", /\[routine r\d+, set [^\]]*, started by the owner\] Say <hi>/);
+	assert.match(await tap(id, `tg-jobs:pause:${daily}`), /Repeats: daily/);
+	await start(() => T0 + 6 * MINUTE);
+	assert.match(
+		await waitFor(async () => {
+			const text = await tap(id, `tg-jobs:resume:${daily}`);
+			return text.includes("Tue 2026-10-13 08:05") ? text : undefined;
+		}),
+		/next Tue/,
+	);
+	assert.equal(woke().length, 1);
+	assert.doesNotMatch(await tap(id, `tg-jobs:remove:${daily}`), /Say/);
+	assert.match((await say("/jobs"))?.text ?? "", /Only once/);
+});
+
+test("/jobs: long lists have pages, and plain messages name the commands to type", async () => {
+	const { start, job, say, stored } = await room({ TELEGRAM_RICH: "never" });
+	await start(() => T0);
+	for (let i = 0; i < 9; i++) await job({ op: "add", name: `job-${i}`, command: "true", cron: `${i} 9 * * *` });
+	const text = (await say("/jobs"))?.text ?? "";
+	assert.match(text, /\(1 of 2\)[\s\S]*\/jobs job-7\n\/jobs page 2$/);
+	assert.match((await say("/jobs page 2"))?.text ?? "", /job-8/);
+	assert.match((await say("/jobs job-3"))?.text ?? "", /\/jobs pause job-3/);
+	await say("/jobs pause job-3");
+	assert.equal((await stored())["job-3"]?.paused, true);
+	assert.match((await say("/jobs delete job-3"))?.text ?? "", /Deleted/);
+	assert.match((await say("/jobs what is this"))?.text ?? "", /There is no job or routine/);
 });
 
 test("the memory index is read for the prompt, but a link out of the workspace is not followed", async () => {

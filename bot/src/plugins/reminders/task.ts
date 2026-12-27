@@ -14,7 +14,16 @@ import { DELIVER_TASK, type DeliverTask } from "../../delivery/task.ts";
 import { type Every, formatLocal, nextOccurrence } from "./time.ts";
 
 /** One pending reminder; `tz` and `wall` are fixed when it is set, so later occurrences keep the user's local time. */
-export type Reminder = { text: string; next: number; every?: Every; wall: string; tz: string; setAt: number };
+export type Reminder = {
+	text: string;
+	next: number;
+	every?: Every;
+	wall: string;
+	tz: string;
+	setAt: number;
+	/** The owner paused it with /jobs (repeating ones only): its times pass without waking the agent. */
+	paused?: boolean;
+};
 
 /** Pending reminders of a chat's main conversation, by id: what `list` shows and `cancel` removes. */
 export const Reminders = defineDoc<{ items: Record<string, Reminder> }>({
@@ -61,6 +70,11 @@ async function fire(tx: Tx, runtime: Runtime, allowed: ReadonlySet<number>, id: 
 		delete doc.items[id];
 		runtime.report(new Error(`reminder ${id} dropped: ${refused}`));
 		return DONE;
+	}
+	const pausedUntil = entry.paused ? nextOccurrence(entry, due, runtime.now()) : undefined;
+	if (pausedUntil !== undefined) {
+		entry.next = pausedUntil;
+		return { status: "running", checkpoint: { phase: "wait", due: pausedUntil } };
 	}
 	const deliver = runtime.registry.task(DELIVER_TASK) as unknown as DeliverTask;
 	const content = wakeNote(id, entry, due, runtime.now());

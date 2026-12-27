@@ -7,6 +7,7 @@ export const COMMANDS: readonly BotCommandSpec[] = [
 	{ command: "compact", description: "Compact the context, optionally with instructions" },
 	{ command: "model", description: "Choose the model for this chat" },
 	{ command: "thinking", description: "Choose how hard the model thinks" },
+	{ command: "jobs", description: "Scheduled jobs and routines: run, pause or delete" },
 	{ command: "status", description: "Model, context, spend and queue" },
 	{ command: "help", description: "What this bot does" },
 ];

@@ -48,7 +48,7 @@ not start a turn or decide an approval. Topic lifecycle events are not prompts. 
   A button with data `tg-other:<question>` ("Other…") is not sent to the model: it opens a reply box showing the
   question, and the typed reply is the answer.
 - **Steering.** Messages sent while the agent works are stored durably and join the current run at its next boundary, including tool rounds. Inputs that share an answer produce one Telegram reply.
-- **Commands.** `/new`, `/stop`, `/compact`, `/model`, `/thinking`, `/status`, `/help`. `/model` and `/thinking` choices are kept per chat across `/new` and restarts and win over `PI_MODEL` and `PI_THINKING`; `default` as the argument clears one. `/new` reports the total and the first words of up to
+- **Commands.** `/new`, `/stop`, `/compact`, `/model`, `/thinking`, `/jobs`, `/status`, `/help`. `/jobs` shows the scheduled jobs and routines of the chat or topic, and runs, pauses or deletes them (also typed: `/jobs pause <name>`). `/model` and `/thinking` choices are kept per chat across `/new` and restarts and win over `PI_MODEL` and `PI_THINKING`; `default` as the argument clears one. `/new` reports the total and the first words of up to
   five inputs that Durable actually withdrew in the stop. Inputs that were already running or that the stop kept
   queued are not on that list. `/stop` stops only the
   request in progress: messages sent while it worked, queued or already steered into the stopped run, are answered

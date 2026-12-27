@@ -1,6 +1,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { Extension, Harness, ModelRef } from "@earendil-works/pi-durable";
+import type { Extension, Harness, ModelRef, RegistrySnapshot } from "@earendil-works/pi-durable";
 import { Bot, GrammyError } from "grammy";
 import type { Update } from "grammy/types";
 import { createCompactReportTask } from "../delivery/compact-report.ts";
@@ -40,6 +40,8 @@ export type TelegramChannelOptions = {
 	readonly rich?: boolean;
 	readonly log?: Logger;
 	readonly limits?: { readonly downloadBytes?: number; readonly uploadBytes?: number };
+	/** The app's registry, read when /jobs starts a job. */
+	readonly registry: () => RegistrySnapshot;
 	/** Used by /status for the context window and auth state. */
 	readonly models?: Models;
 	/** Replace the grammY transport (tests, proxies). Polling still uses grammY with `botToken`. */
@@ -235,6 +237,7 @@ class Lifecycle {
 			downloadLimit: options.limits?.downloadBytes ?? DOWNLOAD_LIMIT_BYTES,
 			deliver: this.#d.deliver,
 			compactReport: this.#d.compactReport,
+			registry: options.registry,
 			startedAt: Date.now(),
 			version: packageVersion(),
 			track: (work) => this.#track(work),

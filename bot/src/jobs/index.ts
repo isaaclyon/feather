@@ -131,7 +131,7 @@ async function list(api: ToolExecutionApi, context: Context): Promise<string> {
 		.map(([name, job]) => {
 			const last = job.runs.at(-1);
 			const ran = last === undefined ? "not run yet" : `last ${formatLocal(last.at, job.tz)}: ${last.status}`;
-			const once = job.once ? ", once" : "";
+			const once = `${job.once ? ", once" : ""}${job.paused ? ", paused by the owner with /jobs" : ""}`;
 			const prompt = job.prompt === undefined ? "" : `\n  prompt: ${job.prompt}`;
 			return `${name}  ${job.cron}  next ${formatLocal(job.next, job.tz)}  ${ran}  → ${job.notify}${once}\n  ${job.command}${prompt}`;
 		})

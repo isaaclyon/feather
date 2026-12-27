@@ -22,6 +22,7 @@ import { checkAccess } from "./access.ts";
 import { classifyMessage, isTopicServiceOnly, routable, topicId } from "./classify.ts";
 import { noteArrival, runClear } from "./commands/clear.ts";
 import { runCompact } from "./commands/compact.ts";
+import { runJobs } from "./commands/jobs.ts";
 import { runModel, runThinking } from "./commands/model.ts";
 import { runNew } from "./commands/new.ts";
 import { runHelp } from "./commands/start-help.ts";
@@ -144,6 +145,8 @@ async function runCommand(scope: MessageScope, input: MessageInput, name: string
 			return runModel(scope, args);
 		case "thinking":
 			return runThinking(scope, args);
+		case "jobs":
+			return runJobs(scope, args);
 		case "new":
 			return detach(scope, "new", () => runNew(scope));
 		case "clear":

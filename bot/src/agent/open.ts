@@ -116,7 +116,9 @@ export async function openAgent(config: Config, deps: OpenAgentDeps = {}): Promi
 		onFatal: deps.onFatal ?? ((reason) => log.error("fatal", { reason })),
 		...optional({ downloadLimit: deps.limits?.downloadBytes }),
 	});
+	const registry = createRegistry();
 	const channel = createTelegramChannel({
+		registry: () => registry.snapshot(),
 		...delivery,
 		hooks,
 		botToken: config.botToken,
@@ -134,7 +136,6 @@ export async function openAgent(config: Config, deps: OpenAgentDeps = {}): Promi
 		}),
 	});
 	const sandbox = await remoteFromEnv(env, "SANDBOX_HOST", config.dataDir);
-	const registry = createRegistry();
 	const images = await imageProcessor(log);
 	registry.install(createWorkspaceTools({ env: shellEnvFor(sandbox, env, deps), ...optional({ images }) }));
 	// Images in any tool result (MCP tools, plugins) are fitted to the model before they are stored.

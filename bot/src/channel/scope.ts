@@ -1,5 +1,5 @@
 import type { Models } from "@earendil-works/pi-ai";
-import type { Conversation, Harness, ModelRef } from "@earendil-works/pi-durable";
+import type { Conversation, Harness, ModelRef, RegistrySnapshot } from "@earendil-works/pi-durable";
 import type { Message } from "grammy/types";
 import type { CompactReportTask } from "../delivery/compact-report.ts";
 import type { DeliverTask } from "../delivery/task.ts";
@@ -30,6 +30,8 @@ export type ChannelRuntime = {
 	readonly rich: boolean;
 	readonly downloadLimit: number;
 	readonly deliver: DeliverTask;
+	/** The registered tasks, for commands that start one (/jobs). */
+	readonly registry: () => RegistrySnapshot;
 	readonly compactReport: CompactReportTask;
 	readonly startedAt: number;
 	readonly version: string;

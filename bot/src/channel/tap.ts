@@ -6,6 +6,7 @@ import { acceptGoogleTap } from "../plugins/mcp-confirm.ts";
 import { telegramErrorSummary } from "../telegram/errors.ts";
 import { APPROVAL_KEY, ApprovalDecision, parseApprovalData } from "./approval.ts";
 import { routable, topicId } from "./classify.ts";
+import { jobsTap } from "./commands/jobs.ts";
 import { choiceTap } from "./commands/model.ts";
 import { Buttons, buttonMessageKey, ChatInfo, rememberButtons, topic } from "./docs.ts";
 import { admit } from "./intake.ts";
@@ -42,6 +43,7 @@ export async function handleTap(rt: ChannelRuntime, query: CallbackQuery): Promi
 	const approval = parseApprovalData(query.data);
 	if (approval !== undefined) return approvalTap(rt, approval, chatId, messageId, route.threadId);
 	if (await choiceTap(rt, query.data, { chatId, messageId, ...route })) return;
+	if (await jobsTap(rt, query.data, { chatId, messageId, ...route }, query.id)) return;
 	const conversation = await rt.directory.get(chatId, BG, route.threadId);
 	const sent = (await rt.harness.snapshot(Buttons, conversation.id, BG))?.messages[String(messageId)];
 	if (isOther(query.data)) {

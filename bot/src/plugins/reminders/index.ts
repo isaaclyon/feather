@@ -86,7 +86,10 @@ async function list(api: ToolExecutionApi, context: Context, options: Options): 
 	}, context);
 	const lines = items
 		.sort(([, a], [, b]) => a.next - b.next)
-		.map(([id, r]) => `${id}  ${formatLocal(r.next, options.tz)}${everyText(r.every)}  ${r.text.slice(0, 80)}`);
+		.map(
+			([id, r]) =>
+				`${id}  ${formatLocal(r.next, options.tz)}${everyText(r.every)}${r.paused ? ", paused by the owner with /jobs" : ""}  ${r.text.slice(0, 80)}`,
+		);
 	const head = `Now: ${formatLocal(options.now(), options.tz)} (${options.tz})`;
 	return [head, ...(lines.length > 0 ? lines : ["No routines."])].join("\n");
 }
