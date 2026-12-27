@@ -102,12 +102,20 @@ export function checkPace(cron: string, now: number, tz: string): void {
 
 export const daysFrom = (now: number, days: number): number => now + days * DAY;
 
-/** "Keep watching": until the date it had, or two more weeks when that is over, with at least one check. */
-export function reopen(watch: Watch, now: number, next: number): void {
+type Timed = { readonly cron: string; readonly tz: string; readonly watch?: Watch };
+
+/** When a job's task is to look up again: a watch also on its last day, and when it is to be forgotten. */
+export function nextTime({ cron, tz, watch }: Timed, now: number): number | undefined {
+	const times = [nextCron(parseCron(cron), now, tz), watch?.until, watch?.ended && watch.ended.at + KEPT_MS];
+	const ahead = times.filter((time) => time !== undefined && time > now) as number[];
+	return ahead.length === 0 ? undefined : Math.min(...ahead);
+}
+
+/** "Keep watching": until the date it had, or two more weeks when that is over */
+export function reopen(watch: Watch, now: number): void {
 	delete watch.ended;
 	watch.misses = 0;
 	if (watch.until <= now) watch.until = daysFrom(now, EXTRA_DAYS);
-	if (watch.until < next) watch.until = next;
 }
 
 export function keepButton(ref: string, name: string): Button {

@@ -13,17 +13,34 @@ const LIMIT_MS = 150_000;
 const STEP_MS = 20_000;
 const escape = (label) => label.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
 
-const AMOUNT = /\d[\d,.]*/g;
+const whole = (label) => new RegExp(`^\\s*${escape(label)}\\s*$`, "i");
 
-/** The one number in a text; none, several or an unclear one is a failure, never 0. */
+/** The one number in a text; none, several or an unclear one is a failure, never a guess. */
 export function oneNumber(text, currency = false) {
-	const amounts = (text.match(AMOUNT) ?? []).map((each) => each.replace(/[,.]+$/, ""));
 	const said = JSON.stringify(text.replace(/\s+/g, " ").trim().slice(0, 200));
-	if (amounts.length !== 1) throw new Error(`expected one number, found ${amounts.length} in ${said}`);
+	const [amount, ...more] = [...text.matchAll(/\d(?:[\d,.]*\d)?/g)];
+	if (amount === undefined || more.length > 0) throw new Error(`expected one number in ${said}`);
 	if (currency && !/\p{Sc}|\b(USD|EUR|GBP|CAD)\b/u.test(text)) throw new Error(`no currency, so not a price: ${said}`);
-	if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(amounts[0])) throw new Error(`unclear number in ${said}`);
-	return Number(amounts[0].replaceAll(",", ""));
+	const clear = /^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(amount[0]);
+	const before = text.slice(0, amount.index);
+	const after = text.slice(amount.index + amount[0].length);
+	if (!clear || /[\p{L}.,]$/u.test(before) || /^\p{L}/u.test(after)) throw new Error(`unclear number in ${said}`);
+	const value = Number(amount[0].replaceAll(",", ""));
+	if (currency && value === 0) throw new Error("the price is 0, so it is not there yet");
+	return value;
 }
+
+/** Whether digits of separate pieces run together, as in $849 with small raised cents: it reads as $84999. */
+const runTogether = (element) => {
+	const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+	let last = "";
+	while (walker.nextNode()) {
+		const piece = walker.currentNode.textContent.trim();
+		if (/\d$/.test(last) && /^\d/.test(piece)) return true;
+		if (piece !== "") last = piece;
+	}
+	return false;
+};
 
 function checked(reading) {
 	const { found, now, link } = reading ?? {};
@@ -55,18 +72,30 @@ export async function watch(check) {
 		page.setDefaultTimeout(STEP_MS);
 		return page;
 	};
-	const until = async (problem, look) => {
+	/** Look again and again until it works, and fail with the last reason. */
+	const until = async (look) => {
 		const at = await getPage();
-		for (const end = Date.now() + STEP_MS; Date.now() < end; await at.waitForTimeout(250)) {
-			const seen = await look(at);
-			if (seen) return seen;
+		const end = Date.now() + STEP_MS;
+		for (;;) {
+			try {
+				return await look(at);
+			} catch (error) {
+				if (Date.now() > end) throw error;
+			}
+			await at.waitForTimeout(250);
 		}
-		throw new Error(problem);
 	};
-	const text = (selector = "body") =>
-		until(`nothing to read in ${selector}`, async (at) => {
-			const part = at.locator(selector).filter({ visible: true }).first();
-			return (await part.count()) ? (await part.innerText({ timeout: 2000 }).catch(() => "")).trim() : "";
+	const visible = async (at, selector) => {
+		const part = at.locator(selector).filter({ visible: true }).first();
+		const words = (await part.count()) ? (await part.innerText({ timeout: 2000 })).trim() : "";
+		if (words === "") throw new Error(`nothing to read in ${selector}`);
+		return { part, words };
+	};
+	const amount = (selector, currency) =>
+		until(async (at) => {
+			const { part, words } = await visible(at, selector);
+			if (await part.evaluate(runTogether)) throw new Error(`digits of separate parts run together in ${selector}`);
+			return oneNumber(words, currency);
 		});
 	const tools = {
 		args: process.argv.slice(2),
@@ -82,17 +111,23 @@ export async function watch(check) {
 		/** Click what has exactly this label, in any case: pages often show capitals their text does not have. */
 		press: async (label) => {
 			const at = await getPage();
-			await at.getByText(new RegExp(`^\\s*${escape(label)}\\s*$`, "i")).filter({ visible: true }).first().click();
+			await at.getByText(whole(label)).filter({ visible: true }).first().click();
 		},
 		/** The text of a part of the page, once it is visible and not empty. */
-		text,
-		number: async (selector) => oneNumber(await text(selector)),
-		price: async (selector) => oneNumber(await text(selector), true),
-		/** Wait until one of these texts shows and return it, the first in the list if several do. */
-		see: (...texts) =>
-			until(`none of these showed: ${texts.join(", ")}`, async (at) => {
-				for (const each of texts)
-					if (await at.getByText(each).filter({ visible: true }).count()) return each;
+		text: (selector = "body") => until(async (at) => (await visible(at, selector)).words),
+		number: (selector) => amount(selector, false),
+		price: (selector) => amount(selector, true),
+		/** Wait until exactly one of these whole labels shows in a part of the page, and return it. */
+		see: (labels, selector = "body") =>
+			until(async (at) => {
+				const shown = [];
+				for (const each of labels) {
+					const found = at.locator(selector).getByText(whole(each)).filter({ visible: true });
+					if (await found.count()) shown.push(each);
+				}
+				if (shown.length === 1) return shown[0];
+				const which = shown.length === 0 ? `none of ${labels.join(", ")}` : `all of ${shown.join(", ")}`;
+				throw new Error(`cannot tell: ${which} showed in ${selector}`);
 			}),
 	};
 	try {

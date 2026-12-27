@@ -15,7 +15,6 @@ import { BY_OWNER } from "../channel/quiet.ts";
 import { DELIVER_TASK, type DeliverTask } from "../delivery/task.ts";
 import { formatLocal } from "../plugins/reminders/time.ts";
 import type { TelegramPort } from "../telegram/port.ts";
-import { nextCron, parseCron } from "./cron.ts";
 import {
 	CROWDED,
 	CROWDED_RETRY_MS,
@@ -23,6 +22,7 @@ import {
 	linkOf,
 	MISSES_TOLD,
 	type Notice,
+	nextTime,
 	noticeView,
 	oneAtATime,
 	parseReading,
@@ -196,15 +196,26 @@ async function finishWatch(tx: Tx, runtime: Runtime, input: Input, due: number, 
 	const now = runtime.now();
 	record(job, due, outcome);
 	release(job, runtime);
-	const { next } = after(job, runtime, input.manual === true, false);
-	job.next = next ?? job.next;
 	if (reading === undefined) watch.misses++;
 	else if (isNews(watch, reading, now))
-		return notify(input, job, { ...watch, link: linkOf(watch, reading) }, "found", next ?? due, next === undefined);
-	if (!input.manual && now >= watch.until) return expire(input, job, watch, now, next);
+		return tell(input, job, { ...watch, link: linkOf(watch, reading) }, "found", now);
+	if (!input.manual && now >= watch.until) return expire(input, job, watch, now);
 	if (reading === undefined && watch.misses === MISSES_TOLD)
 		await wake(tx, runtime, input, `${due}:misses`, missNote(input.name, watch, outcome));
+	const next = plan(input, job, now);
 	return next === undefined ? DONE : waitFor(next);
+}
+
+/** Set when the job's task looks up again; a run by hand leaves that alone. */
+function plan(input: Input, job: Job, now: number): number | undefined {
+	const next = input.manual ? undefined : nextTime(job, now);
+	job.next = next ?? job.next;
+	return next;
+}
+
+function tell(input: Input, job: Job, watch: Watch, kind: Notice["kind"], now: number, why?: Notice["why"]): Next {
+	const next = plan(input, job, now);
+	return notify(input, job, watch, kind, next ?? now, next === undefined, why);
 }
 
 /** Other watches kept the browser: not a failure of this one, which tries again soon. */
@@ -213,14 +224,14 @@ function crowded(runtime: Runtime, input: Input, due: number, raw: Outcome, job:
 	release(job, runtime);
 	if (input.manual) return DONE;
 	const soon = runtime.now() + CROWDED_RETRY_MS;
-	job.next = Math.min(nextCron(parseCron(job.cron), runtime.now(), job.tz) ?? soon, soon);
+	job.next = Math.min(nextTime(job, runtime.now()) ?? soon, soon);
 	return waitFor(job.next);
 }
 
-function expire(input: Input, job: Job, watch: Watch, now: number, next: number | undefined): Next {
+function expire(input: Input, job: Job, watch: Watch, now: number): Next {
 	watch.ended = { at: now, why: "expired" };
 	const unread = watch.misses > 0 ? "unread" : watch.told === undefined ? "absent" : "told";
-	return notify(input, job, watch, "expired", next ?? now, next === undefined, job.paused ? "paused" : unread);
+	return tell(input, job, watch, "expired", now, job.paused ? "paused" : unread);
 }
 
 const waitFor = (due: number): Next => ({ status: "running", checkpoint: { phase: "wait", due } });
@@ -244,17 +255,17 @@ function overdue(items: Record<string, Job>, job: Job, runtime: Runtime, input: 
 		delete items[input.name];
 		return DONE;
 	}
+	// "Keep watching" was tapped while the task slept for another reason.
+	if (now < job.next) return waitFor(job.next);
 	// One that is not paused looks a last time first, and ends in `finishWatch`.
 	if (now < watch.until || !job.paused || job.busy !== undefined) return undefined;
-	const next = nextCron(parseCron(job.cron), now, job.tz);
-	job.next = next ?? job.next;
-	return expire(input, job, watch, now, next);
+	return expire(input, job, watch, now);
 }
 
 /** Let the time pass without a run: the job is paused, or already running by hand. */
 function skip(items: Record<string, Job>, job: Job, runtime: Runtime, input: Input): Next {
 	if (input.manual) return DONE;
-	const next = nextCron(parseCron(job.cron), runtime.now(), job.tz);
+	const next = nextTime(job, runtime.now());
 	if (next === undefined) {
 		delete items[input.name];
 		return DONE;
@@ -269,7 +280,7 @@ function release(job: Job, runtime: Runtime): void {
 
 /** The next run this task is to make, and whether the job ends here. A run by hand leaves the schedule as it is. */
 function after(job: Job, runtime: Runtime, manual: boolean, printed: boolean) {
-	const next = manual ? undefined : nextCron(parseCron(job.cron), runtime.now(), job.tz);
+	const next = manual ? undefined : nextTime(job, runtime.now());
 	return { next, remove: (job.once && printed) || (!manual && next === undefined) };
 }
 

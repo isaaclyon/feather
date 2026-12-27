@@ -567,7 +567,7 @@ test("watch: the end says when the hit was still there, or when nobody could loo
 	await start(() => first);
 	await waitFor(async () => (await now())?.runs.length === 2);
 	const second = (await now())?.next ?? 0;
-	assert.ok(second > T0 + 30 * DAY, "its time is up before the next check");
+	assert.equal(second, T0 + 30 * DAY, "it looks on its last day, not at the next time of a sparse schedule");
 	await start(() => second);
 	await waitFor(() => said(/⌛[\s\S]*still reads the same as when I told you/).length === 1);
 	await tap(menu, `tg-jobs:keep:${ref}`);
