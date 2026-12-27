@@ -22,6 +22,18 @@ mcp-login name file:
 mcp-remove name:
     node scripts/mcp-login.mjs --remove {{quote(name)}}
 
+# Copy the bot's data from the server to ~/Backups/feather on this Mac
+backup:
+    ./scripts/backup.sh
+
+# Replace the bot's data on the server with a backup (asks first)
+restore file:
+    ./scripts/backup.sh restore {{quote(file)}}
+
+# Back up every night at 04:00 from this Mac
+backup-nightly:
+    ./scripts/backup.sh install
+
 # Follow the bot's log on the server
 logs:
     ssh -t {{host}} '{{remote}} logs -f --tail 100 bot'

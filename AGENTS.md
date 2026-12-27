@@ -10,5 +10,6 @@
 - The live bot runs on the owner's Mac mini, inside a Colima VM (SSH name `colima`, `FEATHER_HOST` in `.env`; Colima starts at login with `brew services`). Deploy with `just deploy` and do not start a second copy, on the Mac or on lyon-server (the old host, containers removed, volumes kept): two copies fight over the bot token. `deploy/compose.server.yml` has the limits, `deploy/firewall.nft` the network rules (bridge names must match).
 - The sandbox runs under gVisor there, where setuid does not work; `sandbox/start.sh` provides `sudo` another way.
 - To run it locally instead: `docker compose up -d --build`. Never run `docker compose down -v` on the real project: it deletes the logins and conversations.
-- `.env` and the `bot-data` and `browser-profile` volumes hold credentials. Do not print or copy them.
+- `.env`, the `bot-data` and `browser-profile` volumes and the backups in `~/Backups/feather` hold credentials. Do not print or copy them, other than with `scripts/backup.sh`.
+- `scripts/backup.sh` backs up and restores the live bot; a new volume in `compose.yml` must be added to its list. Try changes to it on another project with `FEATHER_PROJECT`, `FEATHER_DIR` and `FEATHER_BACKUPS`, never by restoring over the live one.
 - The repository is public. `.githooks/pre-commit` runs gitleaks on staged changes (`scripts/setup.sh` turns it on) and GitHub Actions scans the history. Never bypass it with `--no-verify`. Mark a made-up value with `gitleaks:allow`, or list it in `.gitleaksignore`.

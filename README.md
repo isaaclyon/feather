@@ -60,6 +60,14 @@ Then `just logs`, `just status` and `just shell`. Never run two copies with the 
 
 Anyone who can edit this directory or run Docker can reach the bot's credentials.
 
+## Backups
+
+`just backup` copies the conversations, logins, notes, browser profile, sandbox home and the server's `.env` to `~/Backups/feather` on this Mac, and checks that the databases are sound. The bot and browser pause briefly while their files are copied. `just backup-nightly` does this every night at 04:00 (macOS), keeps the newest 14 and sends a Telegram message if one fails. Packages installed with `apt` in the sandbox and browser caches are not included.
+
+`just restore FILE` puts one back, after a backup of what is there now. On a new server, restore first and then run `just deploy`.
+
+Backups are not encrypted and hold working logins. If the server is a virtual machine on the same Mac, they protect against a lost or broken VM, but not against losing the Mac or its disk: copy them somewhere else for that.
+
 ## Connect Gmail and Calendar
 
 From this checkout on your Mac, run `just mcp-login google /path/to/client.json` with a Google **Desktop app** OAuth client. See [setup, permissions and disconnect](docs/mcp-login.md). No public callback server or changes to `.env` are needed. Keep the client JSON outside this repository.
