@@ -1,91 +1,15 @@
 import assert from "node:assert/strict";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createModels, fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
 import { openMcpStore } from "../../src/plugins/mcp-store.ts";
 import { silentLogger } from "../../src/runtime/log.ts";
-import { type ChatRow, Hub } from "../../src/web/hub.ts";
-import { ModelLogin } from "../../src/web/model-login.ts";
-import { openWebAgent } from "../../src/web/open.ts";
+import type { ChatRow, Hub } from "../../src/web/hub.ts";
 import type { Page } from "../../src/web/project.ts";
-import { type Alert, Push } from "../../src/web/push.ts";
-import { createWebServer } from "../../src/web/server.ts";
+import { Push } from "../../src/web/push.ts";
 import { newFaux, tempDir } from "../helpers/agent.ts";
 import { lastUserText } from "../helpers/faux-steps.ts";
-
-const KEY = "test-key";
-const PROXY = "proxy-path";
-type Faux = ReturnType<typeof newFaux>;
-
-async function startWeb(dir: string, faux: Faux, now: () => number = Date.now) {
-	const models = createModels();
-	models.setProvider(faux.provider);
-	const agent = await openWebAgent(
-		{
-			provider: "faux",
-			modelId: "faux-1",
-			thinkingLevel: "off",
-			workdir: join(dir, "work"),
-			dataDir: join(dir, "data"),
-			authFile: join(dir, "data", "auth.json"),
-			contextCap: 150_000,
-			tz: "UTC",
-			localShell: true,
-			env: { PATH: process.env.PATH, HOME: dir },
-		},
-		{ log: silentLogger, models, now },
-	);
-	const hub = new Hub(agent, silentLogger);
-	await hub.start();
-	const alerts: Alert[] = [];
-	hub.onAlert = (alert) => void alerts.push(alert);
-	const server = createWebServer({
-		hub,
-		access: { key: KEY, proxyKey: PROXY, users: ["me@example.com"], devices: ["100.64.0.1"] },
-		webDir: "web",
-		log: silentLogger,
-		push: await Push.open(join(dir, "data"), "mailto:me@example.com", silentLogger),
-		modelLogin: new ModelLogin(agent.models, "faux"),
-		connections: agent.connections,
-		problems: agent.problems,
-	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-	const post = (path: string, body: unknown = {}, cookie = `feather_key=${KEY}`) =>
-		fetch(base + path, {
-			method: "POST",
-			headers: { "Content-Type": "application/json", cookie },
-			body: JSON.stringify(body),
-		});
-	const say = async (id: string, text: string, requestId: string = crypto.randomUUID()) => {
-		const res = await post(`/api/chats/${id}/messages`, { text, requestId });
-		assert.equal(res.status, 200, await res.text());
-	};
-	return {
-		alerts,
-		hub,
-		base,
-		post,
-		say,
-		close: async () => {
-			server.close();
-			server.closeAllConnections();
-			await hub.stop();
-			await agent.close();
-		},
-	};
-}
-
-async function until<T>(read: () => T | undefined | false): Promise<T> {
-	const end = Date.now() + 10_000;
-	for (;;) {
-		const value = read();
-		if (value !== undefined && value !== false) return value;
-		if (Date.now() > end) throw new Error(`timed out waiting for: ${read}`);
-		await new Promise((resolve) => setTimeout(resolve, 20));
-	}
-}
+import { KEY, PROXY, startWeb, until } from "./start.ts";
 
 const texts = (page: Page) => page.messages.map((message) => `${message.role}: ${message.text}`);
 const named = (hub: Hub, title: string): ChatRow | undefined => hub.rows().find((row) => row.title === title);

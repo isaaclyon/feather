@@ -30,6 +30,8 @@ Settings: `FEATHER_WEB_PORT` (3850), `FEATHER_WEB_HOST` (127.0.0.1), `PI_DATA_DI
 | `ask.ts` | The `ask` tool: a question with buttons |
 | `approvals.ts` | Allow or deny one MCP call |
 | `local-browser.ts`, `push.ts`, `model-login.ts` | Chrome on this Mac, notifications, signing in to the model |
+| `shelf.ts` | Archiving and restoring chats, stopping, restarting and editing routines |
+| `schedule.ts` | A schedule in words, and reading one written in plain words |
 | `project.ts` | Turns a conversation into the messages the app shows |
 | `access.ts` | Who may use the app |
 | `hub.ts`, `server.ts` | Watches the conversations, and serves the app and its API |
@@ -42,5 +44,7 @@ The app uses **Press Sheet**, the design system it shares with Herdr Chat, the H
 `styles.css`, `markdown.js`, `patch.js`, `sheets.js`, `tools.js` and `fonts/` in `bot/web/` are exact copies: do not edit them here. Change and commit them in workbench, then run `scripts/sync-design.sh`. It looks in `~/Developer/personal/workbench`, or `WORKBENCH_DIR`. With `--check` it only compares. What only Feather needs goes in `feather.css`, with the shared tokens.
 
 A routine has a `prompt` (wakes the assistant), a `command` (a script), or both. A command that prints nothing costs no model call and shows nothing. An answer that starts with 🔇 is kept and does not mark the chat unread.
+
+Workbench (`herdr/chat` in the workbench repo) shows the same chats as **Helper**. It signs in with `web-key`, passes requests on to this API, and listens to `/api/alerts` to send the notifications itself.
 
 Not here yet: helpers, the `watch` tool, attachments, voice, offline use, and a backup of its data.

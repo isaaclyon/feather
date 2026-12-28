@@ -62,8 +62,8 @@ function textIn(body: Body, key: string, max: number): string {
 	return value.trim();
 }
 
-const optional = (body: Body, key: string): string | undefined =>
-	body[key] === undefined ? undefined : textIn(body, key, 200);
+const optional = (body: Body, key: string, max = 200): string | undefined =>
+	body[key] === undefined ? undefined : textIn(body, key, max);
 
 type Action = (hub: Hub, id: string, body: Body) => Promise<void>;
 const ACTIONS: Record<string, Action> = {
@@ -76,9 +76,30 @@ const ACTIONS: Record<string, Action> = {
 	retry: (hub, id) => hub.retry(id),
 	compact: (hub, id) => hub.compact(id),
 	archive: (hub, id) => hub.archive(id),
+	restore: (hub, id) => hub.restore(id),
+	edit: (hub, id, body) =>
+		hub.editRoutine(id, {
+			title: optional(body, "title", 60),
+			prompt: optional(body, "prompt", 4000),
+			command: optional(body, "command", 2000),
+			cron: optional(body, "cron"),
+			at: optional(body, "at"),
+		}),
 	decide: (hub, id, body) => hub.decide(id, textIn(body, "approval", 200), body.allow === true),
 	routine: (hub, id, body) => hub.routine(id, textIn(body, "action", 20)),
 };
+
+/** Server-sent events: only what the owner should hear about, for an app that sends the notifications itself. */
+function alerts(hub: Hub, res: ServerResponse): void {
+	res.writeHead(200, { ...SECURITY, "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+	res.write(": listening\n\n");
+	const leave = hub.listenAlerts((alert) => res.write(`event: alert\ndata: ${JSON.stringify(alert)}\n\n`));
+	const beat = setInterval(() => res.write(": still here\n\n"), 20_000);
+	res.on("close", () => {
+		clearInterval(beat);
+		leave();
+	});
+}
 
 /** Server-sent events: the chat list whenever it changes, and the messages of the one chat this window shows. */
 function stream(hub: Hub, id: string | null, res: ServerResponse): void {
@@ -95,9 +116,11 @@ function stream(hub: Hub, id: string | null, res: ServerResponse): void {
 	};
 	send("models", hub.models());
 	send("chats", hub.rows());
+	send("archived", hub.archived());
 	page();
 	const leave = hub.listen((changed) => {
 		send("chats", hub.rows());
+		send("archived", hub.archived());
 		if (id !== null && changed.has(id)) page();
 	});
 	const beat = setInterval(() => res.write(": still here\n\n"), 20_000);
@@ -140,6 +163,7 @@ async function login(req: IncomingMessage, res: ServerResponse, key: string): Pr
 /** Actions on the app as a whole; those on one chat are in ACTIONS. */
 const APP_ACTIONS: Record<string, (options: ServerOptions, body: Body) => Promise<unknown>> = {
 	"/api/chats": async ({ hub }, body) => ({ id: await hub.create(optional(body, "title") ?? "") }),
+	"/api/when": ({ hub }, body) => hub.understand(textIn(body, "when", 200)),
 	"/api/push/add": async ({ push }, body) => {
 		if (!(await push.add(body.subscription))) throw new BadRequest("This browser's push service is not supported.");
 		return {};
@@ -177,6 +201,7 @@ async function status({ push, modelLogin, connections, problems }: ServerOptions
 async function api(options: ServerOptions, url: URL, path: string, req: IncomingMessage, res: ServerResponse) {
 	if (req.method === "POST") return post(options, path, req, res);
 	if (path === "/api/events") return stream(options.hub, url.searchParams.get("chat"), res);
+	if (path === "/api/alerts") return alerts(options.hub, res);
 	if (path === "/api/me") return json(res, 200, await status(options));
 	json(res, 404, {});
 }

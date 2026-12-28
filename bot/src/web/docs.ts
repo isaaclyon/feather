@@ -10,6 +10,9 @@ export type Chat = {
 	/** The newest entry the owner has seen. */
 	readId: number;
 	archived?: boolean;
+	archivedAt?: number;
+	/** The routine of an archived chat, kept so it can start again. */
+	stopped?: Routine;
 };
 
 /** Every conversation in the list, by conversation id. */

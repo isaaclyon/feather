@@ -1,13 +1,18 @@
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { clampThinkingLevel, getSupportedThinkingLevels, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { Conversation, ConversationId, ConversationWatch, ModelRef } from "@earendil-works/pi-durable";
+import { formatLocal } from "../plugins/reminders/time.ts";
 import { errorSummary, type Logger } from "../runtime/log.ts";
 import { type Approval, PendingCalls } from "./approvals.ts";
+import type { Ask } from "./ask.ts";
 import { addChat, type Chat, Chats, type Routine, Routines } from "./docs.ts";
 import type { WebAgent } from "./open.ts";
 import { type FullPage, type Page, projectView, type Status } from "./project.ts";
 import type { Alert } from "./push.ts";
 import { startRoutine } from "./routine-task.ts";
+import { scheduleOf } from "./routine-tool.ts";
+import { describeSchedule, readSchedule } from "./schedule.ts";
+import { archiveChat, BadRequest, badRequest, checked, editRoutine, type RoutineEdit, restoreChat } from "./shelf.ts";
 
 const WINDOW = { min: 200, max: 400 };
 const PUBLISH_MS = 150;
@@ -26,9 +31,15 @@ export type ChatRow = {
 	preview: { role: string; text: string } | null;
 	model: string | null;
 	thinking: string | null;
-	routine: Pick<Routine, "cron" | "next" | "paused" | "prompt" | "command" | "runs"> | null;
+	routine: (Pick<Routine, "cron" | "next" | "paused" | "prompt" | "command" | "runs"> & { when: string }) | null;
+	/** What waits for the owner here, so a list can show it with its buttons. */
+	approvals: Approval[];
+	ask: Ask | null;
 };
-export class BadRequest extends Error {}
+export type ArchivedRow = { id: string; title: string; kind: Chat["kind"]; when: string | null };
+const ARCHIVED_SHOWN = 100;
+
+export { BadRequest };
 
 /** Watches every conversation and tells listeners, a few times a second at most, which of them changed. */
 export class Hub {
@@ -45,6 +56,7 @@ export class Hub {
 	/** How many windows show each chat right now. */
 	readonly #viewing = new Map<string, number>();
 	onAlert: (alert: Alert) => void = () => {};
+	readonly #alertListeners = new Set<(alert: Alert) => void>();
 	#timer: NodeJS.Timeout | undefined;
 	#syncing: Promise<void> = Promise.resolve();
 	#closed = false;
@@ -83,6 +95,12 @@ export class Hub {
 	listen(listener: (changed: ReadonlySet<string>) => void): () => void {
 		this.#listeners.add(listener);
 		return () => void this.#listeners.delete(listener);
+	}
+
+	/** Another app that shows these chats, and sends the notifications itself. */
+	listenAlerts(listener: (alert: Alert) => void): () => void {
+		this.#alertListeners.add(listener);
+		return () => void this.#alertListeners.delete(listener);
 	}
 
 	/** Read the lists again and watch conversations that are new, such as one a routine was just given. */
@@ -155,10 +173,13 @@ export class Hub {
 			if (news === undefined || this.#told.get(row.id) === news) continue;
 			this.#told.set(row.id, news);
 			if ((this.#viewing.get(row.id) ?? 0) > 0) continue;
-			const body =
-				row.status === "error" ? "The assistant stopped with an error." : (row.preview?.text ?? "New message");
-			this.onAlert({ title: row.title, body: plain(body), chatId: row.id, unread });
+			this.#tell({ title: row.title, body: bodyOf(row), chatId: row.id, unread });
 		}
+	}
+
+	#tell(alert: Alert): void {
+		this.onAlert(alert);
+		for (const listener of this.#alertListeners) listener(alert);
 	}
 
 	/** A window shows this chat until the returned function is called. */
@@ -186,8 +207,8 @@ export class Hub {
 		const chat = this.#chats[id];
 		if (chat === undefined) return [];
 		const last = page.messages.findLast((message) => message.text !== "" || message.ask !== undefined);
-		const routine = this.#routines[id];
-		const waiting = this.#approvals(id).at(-1);
+		const approvals = this.#approvals(id);
+		const waiting = approvals.at(-1);
 		const said = last === undefined ? null : { role: last.role, text: (last.ask?.question ?? last.text).slice(0, 200) };
 		return [
 			{
@@ -201,9 +222,25 @@ export class Hub {
 				preview: waiting === undefined ? said : { role: "assistant", text: `Asks permission for ${waiting.title}` },
 				model: agent.model === undefined ? null : `${agent.model.provider}/${agent.model.modelId}`,
 				thinking: agent.thinkingLevel ?? null,
-				routine: routine ?? null,
+				routine: shown(this.#routines[id]),
+				approvals,
+				ask: openAsk(page),
 			},
 		];
+	}
+
+	/** Chats and stopped routines that can come back, newest first. */
+	archived(): ArchivedRow[] {
+		return Object.entries(this.#chats)
+			.filter(([, chat]) => chat.archived)
+			.sort(([, a], [, b]) => (b.archivedAt ?? b.createdAt) - (a.archivedAt ?? a.createdAt))
+			.slice(0, ARCHIVED_SHOWN)
+			.map(([id, { title, stopped }]) => ({
+				id,
+				title,
+				kind: stopped === undefined ? "chat" : "routine",
+				when: stopped === undefined ? null : describeSchedule(stopped),
+			}));
 	}
 
 	page(id: string): FullPage {
@@ -287,16 +324,35 @@ export class Hub {
 		await this.#get(id).conversation.compact(undefined, BG);
 	}
 
-	/** Take a chat off the list, with its routine. The history stays in the database, where history_search finds it. */
+	/** Take a chat off the list and stop its routine. Both are kept, and `restore` brings them back. */
 	async archive(id: string): Promise<void> {
 		const { conversation } = this.#get(id);
-		await this.#agent.harness.commit(async (tx) => {
-			delete (await tx.doc(Routines)).items[id];
-			const chat = (await tx.doc(Chats)).items[id];
-			if (chat !== undefined) chat.archived = true;
-		}, BG);
+		await this.#agent.harness.commit((tx) => archiveChat(tx, id, this.#agent.now()), BG);
 		await conversation.abort(BG, { background: true });
 		await this.#sync();
+	}
+
+	async restore(id: string): Promise<void> {
+		await this.#agent.harness.commit((tx) => restoreChat(tx, id, this.#agent), BG);
+		await this.#sync();
+	}
+
+	/** What a schedule in plain words comes to, for the owner to check before saving it. */
+	async understand(text: string): Promise<{ cron?: string; at?: string; when: string; next: number }> {
+		const { models, defaults, now, tz } = this.#agent;
+		const { provider, modelId } = defaults.model;
+		const model = models.getModel(provider, modelId);
+		if (model === undefined) throw new BadRequest("The model is not available.");
+		const found = await readSchedule(models, model, text, formatLocal(now(), tz)).catch((error: unknown) => {
+			throw badRequest(error);
+		});
+		const { cron, next } = checked(() => scheduleOf(found, tz, now()));
+		return { ...found, when: describeSchedule({ cron, next, tz }), next };
+	}
+
+	async editRoutine(id: string, change: RoutineEdit): Promise<void> {
+		this.#get(id);
+		await this.#agent.harness.commit((tx) => editRoutine(tx, id, change, this.#agent), BG);
 	}
 
 	async routine(id: string, action: string): Promise<void> {
@@ -316,6 +372,16 @@ export class Hub {
 		}, BG);
 	}
 }
+
+/** The question the last turn ended with, while it has no answer. */
+const openAsk = ({ status, messages }: Page): Ask | null =>
+	status === "blocked" ? (messages.at(-1)?.ask ?? null) : null;
+
+const shown = (routine: Routine | undefined): ChatRow["routine"] =>
+	routine === undefined ? null : { ...routine, when: describeSchedule(routine) };
+
+const bodyOf = ({ status, preview }: ChatRow): string =>
+	plain(status === "error" ? "The assistant stopped with an error." : (preview?.text ?? "New message"));
 
 /** Text for a notification, which shows no Markdown. */
 function plain(text: string): string {

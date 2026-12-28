@@ -61,6 +61,7 @@ export type WebAgent = {
 	readonly connections: readonly string[];
 	readonly problems: readonly string[];
 	readonly now: () => number;
+	readonly tz: string;
 	close(): Promise<void>;
 };
 
@@ -177,7 +178,7 @@ export async function openWebAgent(
 		);
 		closers.push(() => harness.close(BG));
 		const { approvals, connections, problems } = services;
-		return { harness, models, defaults, routineTask, approvals, connections, problems, now, close };
+		return { harness, models, defaults, routineTask, approvals, connections, problems, now, tz: config.tz, close };
 	} catch (error) {
 		await close();
 		throw error;
