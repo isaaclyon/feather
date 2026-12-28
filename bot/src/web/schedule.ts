@@ -1,6 +1,5 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import { parseCron } from "../jobs/cron.ts";
-import { formatLocal } from "../plugins/reminders/time.ts";
 import type { Routine } from "./docs.ts";
 import { textOf } from "./project.ts";
 
@@ -63,7 +62,10 @@ function daysOf(cron: ReturnType<typeof parseCron>): string | undefined {
 
 /** A schedule in words, always worked out from what is stored. One that is hard to say is shown as it is. */
 export function describeSchedule({ cron, next, tz }: Pick<Routine, "cron" | "next" | "tz">): string {
-	if (cron === undefined) return next === undefined ? "Once" : `Once, ${formatLocal(next, tz)}`;
+	if (cron === undefined)
+		return next === undefined
+			? "Once"
+			: `Once, ${new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeStyle: "short", timeZone: tz }).format(next)}`;
 	const parsed = parseCron(cron);
 	const times = timesOf(parsed.minutes, parsed.hours);
 	const days = daysOf(parsed);
@@ -75,7 +77,7 @@ export function describeSchedule({ cron, next, tz }: Pick<Routine, "cron" | "nex
 const PROMPT = `Turn the schedule the user describes into JSON, and answer with that JSON alone.
 Repeating: {"cron": "<minute hour day-of-month month day-of-week>"}, five fields of standard cron in the user's local time.
 Once: {"at": "YYYY-MM-DDTHH:MM"}, local time.
-When it is not a schedule, or five cron fields can not express it: {"error": "<one short sentence for the user>"}.
+When it is not a schedule, or five cron fields can not express it: {"error": "<one short sentence for the user, who does not know what cron is>"}.
 Without a time of day, use 9:00.`;
 
 /** Read a schedule written in plain words. Nothing is saved: the owner sees what was understood first. */
