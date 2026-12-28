@@ -33,7 +33,13 @@ Settings: `FEATHER_WEB_PORT` (3850), `FEATHER_WEB_HOST` (127.0.0.1), `PI_DATA_DI
 | `project.ts` | Turns a conversation into the messages the app shows |
 | `access.ts` | Who may use the app |
 | `hub.ts`, `server.ts` | Watches the conversations, and serves the app and its API |
-| `../../web/` | The app. `styles.css`, `markdown.js`, `patch.js`, `sheets.js`, `tools.js` and the fonts are copies from workbench |
+| `../../web/` | The app. See the design system below |
+
+## Design system
+
+The app uses **Press Sheet**, the design system it shares with Herdr Chat, the Herdr desktop app and Pi. Its source and description are in the workbench repo (`herdr/DESIGN.md`, `herdr/chat/web/`).
+
+`styles.css`, `markdown.js`, `patch.js`, `sheets.js`, `tools.js` and `fonts/` in `bot/web/` are exact copies: do not edit them here. Change and commit them in workbench, then run `scripts/sync-design.sh`. It looks in `~/Developer/personal/workbench`, or `WORKBENCH_DIR`. With `--check` it only compares. What only Feather needs goes in `feather.css`, with the shared tokens.
 
 A routine has a `prompt` (wakes the assistant), a `command` (a script), or both. A command that prints nothing costs no model call and shows nothing. An answer that starts with 🔇 is kept and does not mark the chat unread.
 

@@ -1,4 +1,5 @@
-/* What feather adds to workbench's styles.css. */
+/* What only Feather needs on top of Press Sheet, the design system in styles.css.
+   Use its tokens (var(--...)) here, never colors of our own. */
 .stamp {
   display: grid;
   place-items: center;
@@ -18,7 +19,7 @@
 .row-unread .row-title, .row-unread .row-preview { font-weight: 650; color: var(--text); }
 .chat-header-meta { cursor: default; }
 
-.quiet { align-self: flex-start; max-width: 91%; font-size: 0.8235rem; color: var(--text-secondary); }
+.quiet { align-self: flex-start; max-width: 91%; font-size: 0.8235rem; color: var(--text-activity); }
 .ask p { margin: 0 0 10px; }
 .ask-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .ask-options button {

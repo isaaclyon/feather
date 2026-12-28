@@ -1,3 +1,6 @@
+/* Press Sheet, the design system shared by Herdr Chat, Herdr desktop, Pi and Feather.
+   Source: workbench/herdr/chat/web/styles.css, described in workbench/herdr/DESIGN.md.
+   Feather has an exact copy: change it in workbench, then run scripts/sync-design.sh in feather. */
 @font-face {
   font-family: "Bricolage Grotesque";
   font-style: normal;
@@ -67,13 +70,14 @@
   --text: #161412;
   --text-secondary: #4c473e;
   --text-tertiary: #635d52;
+  --text-activity: #6b6458;
   --accent: #183b8c;
   --accent-bg: rgba(24, 59, 140, 0.10);
   --accent-bg-strong: rgba(24, 59, 140, 0.18);
   --selected: #183b8c;
   --selected-hover: #112c6b;
   --accent-text: #fdfcf8;
-  --bubble-agent: #efeae0;
+  --bubble-agent: #e0d8c5;
   --bubble-agent-text: #161412;
   --bubble-code-bg: rgba(22, 20, 18, 0.07);
   --code-block-bg: #f1ece1;
@@ -123,13 +127,14 @@
     --text: #f4efe4;
     --text-secondary: #b8b0a1;
     --text-tertiary: #9a9284;
+    --text-activity: #979084;
     --accent: #7ea6ff;
     --accent-bg: rgba(126, 166, 255, 0.14);
     --accent-bg-strong: rgba(126, 166, 255, 0.22);
     --selected: #2452b8;
     --selected-hover: #2e62d4;
     --accent-text: #fbf9f4;
-    --bubble-agent: #211f1b;
+    --bubble-agent: #322e27;
     --bubble-agent-text: #f4efe4;
     --bubble-code-bg: rgba(244, 239, 228, 0.09);
     --code-block-bg: #181613;
@@ -1348,7 +1353,7 @@ button, summary, label { touch-action: manipulation; }
   font-size: 0.72rem;
   line-height: 1.5;
   text-align: left;
-  color: var(--text-secondary);
+  color: var(--text-activity);
   cursor: pointer;
   transition: background 0.14s ease, border-color 0.14s ease;
 }
@@ -1409,7 +1414,7 @@ button, summary, label { touch-action: manipulation; }
 .bubble.assistant {
   background: var(--bubble-agent);
   color: var(--bubble-agent-text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-bottom-left-radius: 3px;
 }
 
@@ -1916,8 +1921,8 @@ button, summary, label { touch-action: manipulation; }
 #btn-type { display: none; }
 
 @media (pointer: coarse) {
-  /* Folded: attach, type and dictate share the row */
-  .composer.folded :is(textarea, .send-btn) { display: none; }
+  /* Folded: type and dictate share the row */
+  .composer.folded :is(textarea, .send-btn, #btn-attach) { display: none; }
   .composer.folded #btn-type { display: inline-flex; }
   .composer.folded .composer-row .attach-btn { flex: 1; height: 52px; color: var(--text); }
   .composer.folded .voice-bar { min-height: 52px; }
@@ -2530,3 +2535,57 @@ button, summary, label { touch-action: manipulation; }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Weekly usage: the desktop sidebar's meters, under the chat list */
+.usage-strip {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  padding: 8px 14px calc(8px + var(--safe-bottom));
+  border: 0;
+  border-top: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text);
+  cursor: pointer;
+}
+.usage-strip:focus-visible { outline-offset: -3px; }
+.usage-strip:not(.hidden) { min-height: 56px; }
+.list-pane:has(.usage-strip:not(.hidden)) .chat-list { padding-bottom: 20px; }
+
+.usage-meter { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; }
+.usage-name {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage-value {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.usage-pace { margin-left: 4px; font-size: 0.65rem; }
+.usage-bar {
+  position: relative;
+  display: block;
+  height: 4px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+.usage-fill { position: absolute; inset: 0 auto 0 0; border-radius: 1px; background: var(--text-tertiary); }
+.usage-mark { position: absolute; top: -2px; width: 2px; height: 8px; margin-left: -1px; background: var(--text); }
+.over .usage-pace { color: var(--amber-text); }
+.over .usage-fill { background: var(--amber); }
+.under .usage-pace { color: var(--green-text); }
+.under .usage-fill { background: var(--green); }
+
+.usage-list { display: grid; gap: 18px; }
+.usage-row { display: grid; gap: 7px; }
+.usage-row-head { display: flex; justify-content: space-between; align-items: baseline; }
+.usage-row .usage-value { font-size: 0.9rem; }
+.usage-row .usage-bar { height: 6px; }
+.usage-row .usage-mark { height: 10px; }
