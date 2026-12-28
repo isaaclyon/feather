@@ -1,0 +1,40 @@
+# Feather on the web (prototype)
+
+The assistant without Telegram: a web app with a list of conversations, like messaging people. All of them share one workspace, with its notes and skills. Each routine has a conversation of its own.
+
+On the owner's Mac it runs at login and is shared on the tailnet:
+
+```sh
+FEATHER_WEB_USERS=you@example.com scripts/web-install.sh   # installs, starts and prints the address
+scripts/web-credentials.sh                                  # 1Password token and Google login, from the live bot
+launchctl kickstart -k gui/$UID/local.feather-web           # restart, after a change to the code or credentials
+tail -f ~/Library/Logs/feather-web.log
+```
+
+It uses pi's Claude login in `~/.pi/agent/auth.json` when that exists at install (`PI_AUTH_FILE` picks another file). Otherwise sign in to Claude in the app, under the bell. To run it by hand instead: `FEATHER_LOCAL_SHELL=1 npm run web` in `bot/`.
+
+**There is no sandbox.** The agent's commands run as you on this Mac, and can read your files, also the credentials below. Hiding secrets from the model and the approval of MCP calls guard against mistakes, not against a command that sets out to get around them.
+
+- **Who gets in:** through Tailscale, the logins in `FEATHER_WEB_USERS`, on the addresses in `FEATHER_WEB_DEVICES` if that is set. Tailscale Serve reaches the app through a secret path, so nothing else on this machine can claim to be you. Without Tailscale, the key in `web-key` opens the app.
+- **Remote MCP:** calls that only read run at once. Every other call shows its exact arguments with Allow Once and Deny, for an hour. A typed message refuses it.
+- **Browser:** a Chrome window of its own on this Mac, with its own profile. Sign in to sites there.
+- **Remove it:** `launchctl bootout gui/$UID/local.feather-web`, delete the plist in `~/Library/LaunchAgents`, and `tailscale serve --https=8444 off`.
+
+Settings: `FEATHER_WEB_PORT` (3850), `FEATHER_WEB_HOST` (127.0.0.1), `PI_DATA_DIR` (`~/.local/state/feather-web`), `PI_WORKDIR` (`workspace` in there), `PI_PROVIDER`, `PI_MODEL`, `PI_THINKING`, `PI_TIMEZONE`.
+
+| File | What it does |
+| --- | --- |
+| `docs.ts` | The stored list of chats and routines |
+| `open.ts` | Puts the agent together: models, tools, prompt, storage |
+| `routine-tool.ts`, `routine-task.ts` | The `routine` tool, and the durable task behind each schedule |
+| `ask.ts` | The `ask` tool: a question with buttons |
+| `approvals.ts` | Allow or deny one MCP call |
+| `local-browser.ts`, `push.ts`, `model-login.ts` | Chrome on this Mac, notifications, signing in to the model |
+| `project.ts` | Turns a conversation into the messages the app shows |
+| `access.ts` | Who may use the app |
+| `hub.ts`, `server.ts` | Watches the conversations, and serves the app and its API |
+| `../../web/` | The app. `styles.css`, `markdown.js`, `patch.js`, `sheets.js`, `tools.js` and the fonts are copies from workbench |
+
+A routine has a `prompt` (wakes the assistant), a `command` (a script), or both. A command that prints nothing costs no model call and shows nothing. An answer that starts with 🔇 is kept and does not mark the chat unread.
+
+Not here yet: helpers, the `watch` tool, attachments, voice, offline use, and a backup of its data.

@@ -51,6 +51,7 @@
     "scripts/pi-durable-runtime.json"
   ],
   "scripts": {
+    "web": "node src/web/main.ts",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "biome check .",
@@ -77,8 +78,10 @@
     "@biomejs/biome": "2.5.15",
     "@types/node": "24.19.2",
     "@types/proper-lockfile": "4.1.4",
+    "@types/web-push": "3.6.4",
     "fast-check": "4.10.2",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "web-push": "3.6.7"
   },
   "overrides": {
     "@earendil-works/pi-ai": "1.11.0",

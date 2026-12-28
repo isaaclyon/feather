@@ -92,6 +92,7 @@ export function createVaultExtension(
 	ctx: Pick<PluginContext, "env" | "now">,
 	op: Op,
 	browse: BrowserRunner | undefined,
+	shellEnv: Readonly<Record<string, string>> = sandboxShellEnv(ctx.env),
 ): Extension {
 	const secrets = createSecrets(op, ctx.now);
 	const list = defineTool({
@@ -127,7 +128,7 @@ export function createVaultExtension(
 		replay: "unsafe",
 		execute: async (args, api, context: Context) => {
 			if (api.env === undefined) return say("No sandbox is available.", true);
-			const env = sandboxShellEnv(ctx.env);
+			const env = { ...shellEnv };
 			for (const { name, reference } of args.secrets) env[name] = await secrets.read(reference, context.abortSignal);
 			const chunks: string[] = [];
 			const result = await api.env.exec(

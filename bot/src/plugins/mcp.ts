@@ -4,6 +4,8 @@ import {
 	type Extension,
 	section,
 	type ToolExecutionApi,
+	type ToolExecutionResult,
+	type ToolPark,
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { McpClient, StreamableHttpTransport, type Tool, toLlmContent } from "@earendil-works/pi-mcp";
@@ -24,13 +26,44 @@ export function mcpToolName(server: string, tool: string): string {
 	return `mcp__${safe(server)}__${safe(tool)}`.slice(0, 64);
 }
 
+type McpContext = Pick<PluginContext, "env" | "dataDir" | "log" | "problem" | "onClose">;
+
+/** How the owner is asked before a call that writes: in Telegram, or in the web app. */
+export type McpApprover = {
+	/** Where the owner answers, for the tool descriptions. */
+	readonly asks: string;
+	gate(
+		server: string,
+		tool: string,
+		args: Record<string, unknown>,
+		api: ToolExecutionApi,
+		context: Context,
+		run: () => Promise<ToolExecutionResult>,
+		connectionId: string,
+	): Promise<ToolExecutionResult | ToolPark>;
+	cancel(api: ToolExecutionApi, context: Context): Promise<void>;
+	/** Google's own question during a call. */
+	confirm(api: ToolExecutionApi, context: Context, tool: string, text: string, signal: AbortSignal): Promise<boolean>;
+};
+
+function telegramApprover(ctx: PluginContext): McpApprover {
+	return {
+		asks: "asks for a Telegram tap automatically",
+		gate: (server, tool, args, api, context, run, id) => gateMcp(server, tool, args, api, context, ctx, run, id),
+		cancel: (api, context) => cancelMcpGate(api, context, ctx),
+		confirm: async (api, context, tool, text, signal) =>
+			confirmGoogle(ctx.telegram, await api.snapshot(ChatInfo, api.conversationId, context), tool, text, signal),
+	};
+}
+
 type Store = Awaited<ReturnType<typeof openMcpStore>>;
 type Server = {
 	name: string;
 	connection: Connection & { id: string };
 	client: McpClient;
 	store: Store;
-	ctx: PluginContext;
+	ctx: McpContext;
+	approver: McpApprover;
 };
 
 function policy({ name, connection }: Server, raw: string) {
@@ -48,14 +81,11 @@ async function invoke(
 	api: ToolExecutionApi,
 	context: Context,
 ) {
-	const { ctx, client, name, connection, store } = server;
+	const { approver, client, name, connection, store } = server;
 	if (!store.active(connection.id)) throw new Error("MCP connection replaced or disconnected");
 	const signal = AbortSignal.any(context.abortSignal ? [context.abortSignal] : []);
 	if (connection.name === "google")
-		confirmations.set(signal, async (text) => {
-			const chat = await api.snapshot(ChatInfo, api.conversationId, context);
-			return confirmGoogle(ctx.telegram, chat, `${name}.${tool.name}`, text, signal);
-		});
+		confirmations.set(signal, (text) => approver.confirm(api, context, `${name}.${tool.name}`, text, signal));
 	try {
 		const result = await client.callTool(tool.name, args, { timeoutMs: 300_000, signal });
 		return {
@@ -77,14 +107,14 @@ async function invoke(
 
 /** Never replay a call after interruption. Don't reflect HTTP bodies, signed URLs or OAuth errors into chat/logs. */
 function toTool(server: Server, tool: Tool): ToolRegistration {
-	const { ctx, name, connection } = server;
+	const { approver, name, connection } = server;
 	const { $schema: _, ...schema } = tool.inputSchema;
 	return {
 		name: mcpToolName(name, tool.name),
-		description: `[${name}; ${policy(server, tool.name) === "ask" ? "asks for a Telegram tap automatically" : "read"}] ${tool.description ?? tool.title ?? tool.name}`,
+		description: `[${name}; ${policy(server, tool.name) === "ask" ? approver.asks : "read"}] ${tool.description ?? tool.title ?? tool.name}`,
 		parameters: { ...schema, type: "object", properties: schema.properties ?? {} } as Schema,
 		replay: "unsafe",
-		cancel: (_args, api, context) => cancelMcpGate(api, context, ctx),
+		cancel: (_args, api, context) => approver.cancel(api, context),
 		execute: async (input, api, context) => {
 			const args = input as Record<string, unknown>;
 			const run = () => invoke(server, tool, args, api, context);
@@ -95,7 +125,7 @@ function toTool(server: Server, tool: Tool): ToolRegistration {
 					if (api.wake !== undefined) throw new Error("MCP policy changed during approval");
 					return run();
 				case "ask":
-					return gateMcp(name, tool.name, args, api, context, ctx, run, connection.id);
+					return approver.gate(name, tool.name, args, api, context, run, connection.id);
 			}
 		},
 	};
@@ -118,7 +148,11 @@ async function connect(server: Server, transport: StreamableHttpTransport) {
 }
 
 /** Remote tools only. Never load a workspace .mcp.json or spawn commands alongside the bot's credentials. */
-export default async function mcpPlugin(ctx: PluginContext): Promise<Extension> {
+export default function mcpPlugin(ctx: PluginContext): Promise<Extension> {
+	return createMcpExtension(ctx, telegramApprover(ctx));
+}
+
+export async function createMcpExtension(ctx: McpContext, approver: McpApprover): Promise<Extension> {
 	const store = await openMcpStore(ctx.dataDir);
 	const clients: McpClient[] = [];
 	ctx.onClose(async () => {
@@ -152,7 +186,7 @@ export default async function mcpPlugin(ctx: PluginContext): Promise<Extension> 
 					return fetch(input, { ...init, redirect: "error" });
 				},
 			});
-			return connect({ name, connection, client, store, ctx }, transport);
+			return connect({ name, connection, client, store, ctx, approver }, transport);
 		});
 	});
 	const tools = new Map<string, ToolRegistration>();
