@@ -1,4 +1,4 @@
-/* What only Feather needs on top of Press Sheet, the design system in styles.css.
+/* What only Feather needs on top of Cobalt, the design system in styles.css.
    Use its tokens (var(--...)) here, never colors of our own. */
 .stamp {
   display: grid;

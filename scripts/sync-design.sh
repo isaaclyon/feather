@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copy the shared design system, Press Sheet, from the workbench repo into bot/web.
+# Copy the shared design system, Cobalt, from the workbench repo into bot/web.
 # Takes the last commit there, not unfinished edits. --check only compares, and fails if anything differs.
 set -euo pipefail
 cd "$(dirname "$0")/../bot/web"

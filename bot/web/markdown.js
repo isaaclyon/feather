@@ -11,33 +11,66 @@ function escapeHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
-function renderInline(text) {
-  // Stash inline code spans so we don't format inside them
-  const codes = [];
-  let out = text.replace(/`([^`\n]+)`/g, (_, code) => {
-    const idx = codes.length;
-    codes.push(`<code>${escapeHtml(code)}</code>`);
-    return `\u0000CODE${idx}\u0000`;
+const anchor = (url, html) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${html}</a>`;
+
+const BARE_URL = /\bhttps?:\/\/[\p{L}\p{N}][^\s<>"`\\]*/giu;
+
+/** A URL without the punctuation or closing brackets of the sentence around it. */
+function trimUrl(url) {
+  const pairs = { ")": "(", "]": "[", "}": "{" };
+  for (;;) {
+    const last = url.at(-1);
+    const open = pairs[last];
+    if (!/[.,;:!?'*~…’”]/.test(last) && !(open && url.split(last).length > url.split(open).length)) return url;
+    url = url.slice(0, -1);
+  }
+}
+
+/** Plain text as HTML, with its web addresses clickable. */
+export function linkify(text) {
+  let html = "";
+  let end = 0;
+  for (const match of text.matchAll(BARE_URL)) {
+    const url = trimUrl(match[0]);
+    html += escapeHtml(text.slice(end, match.index)) + anchor(url, escapeHtml(url));
+    end = match.index + url.length;
+  }
+  return html + escapeHtml(text.slice(end));
+}
+
+// Inline code, [label](https://...), [label](file:///...), <https://...> and bare URLs.
+// A URL in a link can hold one level of brackets, as Wikipedia's do.
+const INLINE = new RegExp([
+  /`([^`\n]+)`/,
+  /\[([^\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/,
+  /\[([^\]]+)\]\(file:\/\/[^\s)]+\)/,
+  /<(https?:\/\/[^\s<>]+)>/,
+  BARE_URL,
+].map(part => part.source).join("|"), "giu");
+
+function renderInline(text, inLink = false) {
+  // Set code and links aside so nothing inside them is formatted
+  const stash = [];
+  const keep = html => `\u0000${stash.push(html) - 1}\u0000`;
+  const link = inLink ? escapeHtml : linkify;
+  let out = text.replace(INLINE, (all, code, label, url, file, auto) => {
+    if (code) return keep(`<code>${link(code)}</code>`);
+    if (label) return keep(inLink ? escapeHtml(all) : anchor(url, renderInline(label, true)));
+    // Local files can't be opened from here, so they're a clean inline code badge
+    if (file) return keep(`<code>${escapeHtml(file)}</code>`);
+    if (inLink) return keep(escapeHtml(all));
+    if (auto) return keep(anchor(auto, escapeHtml(auto)));
+    const bare = trimUrl(all);
+    return keep(anchor(bare, escapeHtml(bare))) + all.slice(bare.length);
   });
 
   out = escapeHtml(out);
-
-  // Links: [label](https://...)
-  out = out.replace(
-    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
-  );
-
-  // Local file links: [styles.css](file:///...) -> clean inline code badge
-  out = out.replace(/\[([^\]]+)\]\(file:\/\/[^\s)]+\)/g, "<code>$1</code>");
 
   // Bold & italic (avoid mangling math/globs like `2 * 3 * 4`)
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   out = out.replace(/(?<!\w)\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\w)/g, "<em>$1</em>");
 
-  // Restore inline code
-  out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codes[Number(i)] || "");
-  return out;
+  return out.replace(/\u0000(\d+)\u0000/g, (_, i) => stash[Number(i)]);
 }
 
 // Split only on real cell boundaries, not escaped pipes or inline code.
@@ -96,7 +129,7 @@ function listItem(line) {
 
 export function renderMarkdown(raw) {
   if (!raw) return "";
-  const text = String(raw).replace(/\r\n/g, "\n");
+  const text = String(raw).replace(/\u0000/g, "").replace(/\r\n/g, "\n");
 
   // Split by fenced code blocks
   const segments = text.split(/(```[\s\S]*?```)/g);
@@ -111,7 +144,7 @@ export function renderMarkdown(raw) {
       const code = nl === -1 ? inner : inner.slice(nl + 1);
       const langLabel = lang ? `<span class="code-lang">${escapeHtml(lang)}</span>` : "";
       htmlParts.push(
-        `<div class="code-block"><div class="code-header">${langLabel}<button type="button" class="copy-btn" data-copy>Copy</button></div><pre><code>${escapeHtml(
+        `<div class="code-block"><div class="code-header">${langLabel}<button type="button" class="copy-btn" data-copy>Copy</button></div><pre><code>${linkify(
           code.replace(/\n$/, "")
         )}</code></pre></div>`
       );

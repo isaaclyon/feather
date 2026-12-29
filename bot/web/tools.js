@@ -1,7 +1,7 @@
 // One muted line per action, worded like Pi's compact view on the desktop.
-const VERBS = {
+export const VERBS = {
   read: ["Reading", "Read"], edit: ["Editing", "Edited"], write: ["Writing", "Wrote"],
-  bash: ["Running", "Ran"], codemode: ["Running codemode", "Ran codemode"],
+  bash: ["Running bash", "Ran bash"], codemode: ["Running codemode", "Ran codemode"],
   grep: ["Searching", "Searched"], find: ["Finding", "Searched for"], ls: ["Listing", "Listed"],
   apply_patch: ["Applying patch", "Applied patch"],
 };
@@ -15,10 +15,9 @@ function rowFor(tool, count) {
   const verb = VERBS[tool.name]?.[running ? 0 : 1] ?? `${running ? "Running" : "Ran"} ${tool.name}`;
   if (count > 1) {
     return tool.name === "read" ? { kind: "", label: verb, detail: `${count} files` }
-      : { kind: "", label: tool.name === "bash" ? "Ran bash" : verb, detail: `(${count}x)` };
+      : { kind: "", label: verb, detail: `(${count}x)` };
   }
-  // "Ran" alone reads badly without its command
-  return { kind: running ? "running" : "", label: tool.name === "bash" && !tool.target ? `${verb} bash` : verb, detail: tool.target || "" };
+  return { kind: running ? "running" : "", label: verb, detail: tool.target || "" };
 }
 
 /**
@@ -47,6 +46,6 @@ export function toolsHtml(message, options, escapeHtml) {
   const { rows, earlier } = toolRows(message.tools, { ...options, hidden: message.toolsHidden || 0 });
   return `<button type="button" class="tool-run ${options.expanded ? "expanded" : ""}" data-tools="${escapeHtml(message.id)}" aria-expanded="${!!options.expanded}">
     ${earlier ? `<span class="tool-row">${earlier} earlier action${earlier === 1 ? "" : "s"}</span>` : ""}
-    ${rows.map(row => `<span class="tool-row ${row.kind}"><b>${escapeHtml(row.label)}</b> ${escapeHtml(row.detail)}</span>`).join("")}
+    ${rows.map(row => `<span class="tool-row ${row.kind}"><b>${escapeHtml(row.label)}</b> <span>${escapeHtml(row.detail)}</span></span>`).join("")}
   </button>`;
 }
