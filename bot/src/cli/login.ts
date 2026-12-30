@@ -12,7 +12,11 @@ import { ensurePrivateDir } from "../runtime/private-dir.ts";
  * mode 600) through the same store and lock as the daemon and pi, so it is safe while either runs. Logging in with
  * pi's own `/login` works just as well. Uses pi-ai's own login flows unchanged.
  */
-export async function runLogin(provider: string, env: NodeJS.ProcessEnv = process.env): Promise<number> {
+export async function runLogin(
+	provider: string,
+	env: NodeJS.ProcessEnv = process.env,
+	accounts: Readonly<Record<string, string>> = {},
+): Promise<number> {
 	const dataDir = dataDirFromEnv(env);
 	const providerImpl = await loadProvider(provider);
 	if (providerImpl === undefined) {
@@ -21,7 +25,7 @@ export async function runLogin(provider: string, env: NodeJS.ProcessEnv = proces
 	}
 	await ensurePrivateDir(dataDir);
 	const path = authFileFromEnv(env);
-	const models = createModels({ credentials: new FileCredentialStore(path) });
+	const models = createModels({ credentials: new FileCredentialStore(path, accounts) });
 	models.setProvider(providerImpl);
 	const interaction = createHeadlessInteraction();
 	const type = providerImpl.auth.oauth === undefined ? "api_key" : "oauth";

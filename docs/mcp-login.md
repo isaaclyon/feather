@@ -38,7 +38,7 @@ It asks for these permissions, which are the ones Google lists for the two serve
 
 Together they allow sending mail, changing mail filters and deleting events. What the assistant may do with them is up to the bot: only known read tools run without your tap in Telegram.
 
-The bot uses Google's `/mcp/v1` addresses, where Google also asks for approval itself before some actions, such as sending mail, inviting guests or moving things to the trash. Expect a second question in Telegram for those: first the bot's, then Google's. A Google Workspace administrator can make Google ask for more, including reads.
+The bot uses Google's `/mcp/v1` addresses, where Google also asks for approval itself before some actions, such as sending mail, inviting guests or moving things to the trash. Expect a second question in Telegram for those: first the bot's, then Google's. In the web app, one tap answers both for a new calendar event. A Google Workspace administrator can make Google ask for more, including reads.
 
 To disconnect, run `just mcp-remove google`. To end Google's side too, delete the app in your [Google Account connections](https://myaccount.google.com/connections).
 

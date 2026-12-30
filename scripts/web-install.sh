@@ -29,6 +29,8 @@ env = {
 # Share pi's Claude login in place: both take the same lock, so a token refresh by one does not sign out the other.
 auth = os.environ.get("PI_AUTH_FILE") or f"{home}/.pi/agent/auth.json"
 if os.path.exists(auth): env["PI_AUTH_FILE"] = os.path.realpath(auth)
+# Which of its sign-ins to use, when there are two to one provider.
+if os.environ.get("PI_ACCOUNT"): env["PI_ACCOUNT"] = os.environ["PI_ACCOUNT"]
 if devices: env["FEATHER_WEB_DEVICES"] = devices
 if tz: env["PI_TIMEZONE"] = tz
 with open(plist, "wb") as f:

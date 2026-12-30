@@ -19,6 +19,7 @@ const { env } = process;
 const dataDir = resolve(env.PI_DATA_DIR ?? join(homedir(), ".local", "state", "feather-web"));
 const authFile = resolve(env.PI_AUTH_FILE ?? join(dataDir, "auth.json"));
 const provider = env.PI_PROVIDER || "anthropic";
+const account = env.PI_ACCOUNT?.trim() || undefined;
 
 const list = (value: string | undefined): string[] =>
 	(value ?? "")
@@ -38,6 +39,7 @@ async function configFromEnv(): Promise<WebConfig> {
 		workdir: resolve(env.PI_WORKDIR ?? join(dataDir, "workspace")),
 		dataDir,
 		authFile,
+		...(account === undefined ? {} : { account }),
 		contextCap: Number(env.PI_CONTEXT_CAP) || 150_000,
 		tz,
 		...(opToken === "" ? {} : { opToken }),
@@ -100,11 +102,11 @@ async function run(): Promise<void> {
 }
 
 if (process.argv[2] === "login") {
-	process.exitCode = await runLogin(process.argv[3] ?? provider, {
-		...env,
-		PI_DATA_DIR: dataDir,
-		PI_AUTH_FILE: authFile,
-	});
+	process.exitCode = await runLogin(
+		process.argv[3] ?? provider,
+		{ ...env, PI_DATA_DIR: dataDir, PI_AUTH_FILE: authFile },
+		account === undefined ? {} : { [provider]: account },
+	);
 } else {
 	await run().catch((error: unknown) => {
 		process.stderr.write(`Feather did not start: ${errorSummary(error)}\n`);

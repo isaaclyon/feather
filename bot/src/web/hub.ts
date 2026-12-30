@@ -254,8 +254,10 @@ export class Hub {
 	}
 
 	models() {
-		return this.#agent.models.getModels().map((model) => ({
+		const { models, defaults, account } = this.#agent;
+		return models.getModels().map((model) => ({
 			id: `${model.provider}/${model.id}`,
+			account: (model.provider === defaults.model.provider ? account : undefined) ?? model.provider,
 			name: model.name,
 			thinking: model.reasoning ? getSupportedThinkingLevels(model) : ["off"],
 		}));

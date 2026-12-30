@@ -16,11 +16,11 @@ It uses pi's Claude login in `~/.pi/agent/auth.json` when that exists at install
 **There is no sandbox.** The agent's commands run as you on this Mac, and can read your files, also the credentials below. Hiding secrets from the model and the approval of MCP calls guard against mistakes, not against a command that sets out to get around them.
 
 - **Who gets in:** through Tailscale, the logins in `FEATHER_WEB_USERS`, on the addresses in `FEATHER_WEB_DEVICES` if that is set. Tailscale Serve reaches the app through a secret path, so nothing else on this machine can claim to be you. Without Tailscale, the key in `web-key` opens the app.
-- **Remote MCP:** calls that only read run at once. Every other call shows its exact arguments with Allow Once and Deny, for an hour. A typed message refuses it.
+- **Remote MCP:** calls that only read run at once. Every other call shows its exact arguments with Allow Once and Deny, for an hour. A typed message refuses it. Google may then ask its own question about the call. For a new calendar event, your first tap answers that too; for anything else it is a second card.
 - **Browser:** a Chrome window of its own on this Mac, with its own profile. Sign in to sites there.
 - **Remove it:** `launchctl bootout gui/$UID/local.feather-web`, delete the plist in `~/Library/LaunchAgents`, and `tailscale serve --https=8444 off`.
 
-Settings: `FEATHER_WEB_PORT` (3850), `FEATHER_WEB_HOST` (127.0.0.1), `PI_DATA_DIR` (`~/.local/state/feather-web`), `PI_WORKDIR` (`workspace` in there), `PI_PROVIDER`, `PI_MODEL`, `PI_THINKING`, `PI_TIMEZONE`.
+Settings: `FEATHER_WEB_PORT` (3850), `FEATHER_WEB_HOST` (127.0.0.1), `PI_DATA_DIR` (`~/.local/state/feather-web`), `PI_WORKDIR` (`workspace` in there), `PI_PROVIDER`, `PI_ACCOUNT` (the entry in the sign-in file to use for that provider, such as `anthropic-2`), `PI_MODEL`, `PI_THINKING`, `PI_TIMEZONE`.
 
 | File | What it does |
 | --- | --- |

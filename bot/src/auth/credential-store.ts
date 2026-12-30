@@ -17,23 +17,39 @@ type CredentialFile = Record<string, Credential>;
  * because an OAuth refresh rotates the refresh token and another process (pi, `login`) may have written it. Writes are
  * serialized per provider in this process and across processes with pi's own lock (proper-lockfile on the file), then
  * written atomically. That makes it safe to share pi's `~/.pi/agent/auth.json`.
+ *
+ * `accounts` names the entry a provider uses, for a file with two sign-ins to one provider (`{ anthropic: "anthropic-2" }`).
+ * There is no fallback: without that entry the provider is signed out, and its own entry is never read or written.
  */
 export class FileCredentialStore implements CredentialStore {
 	readonly path: string;
 	readonly #chains = new Map<string, Promise<unknown>>();
 
-	constructor(path: string) {
+	readonly #accounts: Readonly<Record<string, string>>;
+
+	constructor(path: string, accounts: Readonly<Record<string, string>> = {}) {
 		this.path = path;
+		this.#accounts = accounts;
+	}
+
+	#entry(providerId: string): string {
+		return this.#accounts[providerId] ?? providerId;
 	}
 
 	async read(providerId: string, _options?: AuthOperationOptions): Promise<Credential | undefined> {
 		const file = await this.#load();
-		return Object.hasOwn(file, providerId) ? file[providerId] : undefined;
+		const entry = this.#entry(providerId);
+		return Object.hasOwn(file, entry) ? file[entry] : undefined;
 	}
 
 	async list(_options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
 		const file = await this.#load();
-		return Object.entries(file).map(([providerId, credential]) => ({ providerId, type: credential.type }));
+		const chosen = Object.entries(this.#accounts);
+		return Object.entries(file).flatMap(([entry, { type }]) => {
+			const provider = chosen.find(([, account]) => account === entry)?.[0];
+			if (provider !== undefined) return [{ providerId: provider, type }];
+			return this.#entry(entry) === entry ? [{ providerId: entry, type }] : [];
+		});
 	}
 
 	modify(
@@ -41,24 +57,26 @@ export class FileCredentialStore implements CredentialStore {
 		fn: (current: Credential | undefined) => Promise<Credential | undefined>,
 		options?: AuthOperationOptions,
 	): Promise<Credential | undefined> {
-		return this.#enqueue(providerId, () =>
+		const entry = this.#entry(providerId);
+		return this.#enqueue(entry, () =>
 			this.#locked(options, async () => {
 				const file = await this.#load();
-				const current = Object.hasOwn(file, providerId) ? file[providerId] : undefined;
+				const current = Object.hasOwn(file, entry) ? file[entry] : undefined;
 				const next = await fn(current);
 				if (next === undefined) return current;
-				await this.#write({ ...file, [providerId]: next });
+				await this.#write({ ...file, [entry]: next });
 				return next;
 			}),
 		);
 	}
 
 	delete(providerId: string, options?: AuthOperationOptions): Promise<void> {
-		return this.#enqueue(providerId, () =>
+		const entry = this.#entry(providerId);
+		return this.#enqueue(entry, () =>
 			this.#locked(options, async () => {
 				const file = await this.#load();
-				if (!Object.hasOwn(file, providerId)) return;
-				const { [providerId]: _removed, ...rest } = file;
+				if (!Object.hasOwn(file, entry)) return;
+				const { [entry]: _removed, ...rest } = file;
 				await this.#write(rest);
 			}),
 		);

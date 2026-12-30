@@ -16,6 +16,8 @@ import { Chats } from "./docs.ts";
 
 const WAIT_MS = 60 * 60_000;
 const GOOGLE_WAIT_MS = 5 * 60_000;
+/** Calls where the owner's tap on Feather's card also answers Google's question, which shows the same details. */
+const ONE_TAP: ReadonlySet<string> = new Set(["calendar.create_event"]);
 
 type Pending = {
 	conversationId: number;
@@ -61,6 +63,8 @@ export class WebApprovals implements McpApprover {
 	readonly asks = "asks the owner in the app automatically";
 	/** Google's questions, asked while a call is under way. They end with the process, like the call. */
 	readonly #questions = new Map<string, Question>();
+	/** Approved calls under way whose one question from Google is already answered. */
+	readonly #answered = new Set<string>();
 	onChange: (conversationId: string) => void = () => {};
 
 	async gate(
@@ -84,7 +88,14 @@ export class WebApprovals implements McpApprover {
 			return refused("the owner did not approve this call. Do not retry it unless the owner asks.");
 		if (item.digest !== digest) return refused("the connection changed since the owner was asked.");
 		context.abortSignal?.throwIfAborted();
-		return run();
+		if (!ONE_TAP.has(`${server}.${tool}`)) return run();
+		const key = String(api.taskId);
+		this.#answered.add(key);
+		try {
+			return await run();
+		} finally {
+			this.#answered.delete(key);
+		}
 	}
 
 	async #ask(
@@ -130,6 +141,8 @@ export class WebApprovals implements McpApprover {
 		text: string,
 		signal: AbortSignal,
 	): Promise<boolean> {
+		// Used up here: a second question about the same call goes to the owner.
+		if (ONE_TAP.has(tool) && this.#answered.delete(String(api.taskId))) return !signal.aborted;
 		const shown = safeJson(text);
 		if (shown.length > MAX_SHOWN_CHARS || signal.aborted) return false;
 		const id = `google:${randomUUID()}`;

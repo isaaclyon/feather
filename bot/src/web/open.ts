@@ -42,6 +42,8 @@ export type WebConfig = {
 	readonly workdir: string;
 	readonly dataDir: string;
 	readonly authFile: string;
+	/** The entry in that file to use for `provider`, when it holds more than one sign-in. */
+	readonly account?: string;
 	readonly contextCap: number;
 	readonly tz: string;
 	/** Allow the agent's commands on this machine when there is no sandbox. */
@@ -55,6 +57,8 @@ export type WebAgent = {
 	readonly harness: Harness;
 	readonly models: MutableModels;
 	readonly defaults: AgentDefaults;
+	/** Which sign-in the default provider uses, when one is chosen. */
+	readonly account?: string;
 	readonly routineTask: RoutineTask;
 	readonly approvals: WebApprovals;
 	/** What the settings page shows: the services that are connected, and what did not start. */
@@ -68,9 +72,10 @@ export type WebAgent = {
 const DATABASE_FILE = "durable.sqlite";
 const SCRIPT_MEMORY_BYTES = 256 * 1024 * 1024;
 
-export async function modelsFor(config: Pick<WebConfig, "provider" | "authFile">): Promise<MutableModels> {
-	const credentials = new FileCredentialStore(config.authFile);
-	const models = await createAgentModels({ provider: config.provider, credentials });
+type SignIn = Pick<WebConfig, "provider" | "authFile" | "account">;
+export async function modelsFor({ provider: own, authFile, account }: SignIn): Promise<MutableModels> {
+	const credentials = new FileCredentialStore(authFile, account === undefined ? {} : { [own]: account });
+	const models = await createAgentModels({ provider: own, credentials });
 	for (const { providerId } of await credentials.list()) {
 		if (models.getProvider(providerId) !== undefined) continue;
 		const provider = await loadProvider(providerId);
@@ -178,7 +183,20 @@ export async function openWebAgent(
 		);
 		closers.push(() => harness.close(BG));
 		const { approvals, connections, problems } = services;
-		return { harness, models, defaults, routineTask, approvals, connections, problems, now, tz: config.tz, close };
+		const account = config.account === undefined ? {} : { account: config.account };
+		return {
+			...account,
+			harness,
+			models,
+			defaults,
+			routineTask,
+			approvals,
+			connections,
+			problems,
+			now,
+			tz: config.tz,
+			close,
+		};
 	} catch (error) {
 		await close();
 		throw error;

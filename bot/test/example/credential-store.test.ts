@@ -37,6 +37,31 @@ test("credential store: mode 600, atomic writes, list without secrets, delete", 
 	}
 });
 
+test("credential store: a chosen account is the only one read or written", async () => {
+	const { dir, cleanup } = await tempDir();
+	try {
+		const path = join(dir, "auth.json");
+		await writeFile(path, JSON.stringify({ anthropic: oauth(1), "anthropic-2": oauth(2), openai: oauth(3) }));
+		const store = new FileCredentialStore(path, { anthropic: "anthropic-2" });
+		assert.deepEqual(await store.read("anthropic"), oauth(2));
+		assert.deepEqual(await store.list(), [
+			{ providerId: "anthropic", type: "oauth" },
+			{ providerId: "openai", type: "oauth" },
+		]);
+		await store.modify("anthropic", async () => oauth(4));
+		assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
+			anthropic: oauth(1),
+			"anthropic-2": oauth(4),
+			openai: oauth(3),
+		});
+		await store.delete("anthropic");
+		assert.equal(await store.read("anthropic"), undefined, "never falls back to the other account");
+		assert.deepEqual(await store.list(), [{ providerId: "openai", type: "oauth" }]);
+	} finally {
+		await cleanup();
+	}
+});
+
 test("credential store: reads see another process's write; concurrent modifies serialize", async () => {
 	const { dir, cleanup } = await tempDir();
 	try {
